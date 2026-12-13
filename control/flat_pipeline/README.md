@@ -4,7 +4,7 @@ rule-based 老師 → 資料收集 → BC → PPO → 篩選 → 蒸餾 ×3（�
 
 **狀態：三輪完成（2026-10-01），使用者已檢視並確認（2026-10-06）。最終模型 `outputs/robot_v1/control/flat_pipeline/iter3_distill_20261001_132024/model.pt`。** 機器人：`custom_biped` v1（tag `robot-v1`）。產出：`outputs/robot_v1/control/flat_pipeline/`。
 
-- `PROMPT.md`、`CLAUDE.md`：原始規格（不修改）。
+- `PROMPT.md`、`AGENTS.md`：原始規格（不修改）。
 - 程式：本資料夾（從 `archive/exp1_reference/training_pipeline/` 移植），以套件 `flat_pipeline` 匯入；執行方式、和實驗一的差異與執行紀錄見下方。
 - 教師策略：`control/rule_based/params/robot_v1_cem1_best.json`（100 episode 成功率 100%、跌倒 0%）。
 

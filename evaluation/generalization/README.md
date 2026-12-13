@@ -6,7 +6,7 @@
 | 檔案 | 內容 |
 |---|---|
 | `stress_test.py` | 壓力測試批次：統計（每個條件 100 episode × 20 s）、影片（每個條件一段中速 10 秒片段）、報告（表格＋失效邊界圖＋影片連結）；可中斷續跑 |
-| `CLAUDE.md` | 這一步的規則 |
+| `AGENTS.md` | 這一步的規則 |
 
 評估、錄影與成功判定直接使用 `control/sim2real/` 的 `evaluate.py`、`record_videos.py`、`scoring.py`；測試條件（場景）定義在 `simulation/env/scenarios.py` 的 `STRESS_V1`。
 

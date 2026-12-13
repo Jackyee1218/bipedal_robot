@@ -17,7 +17,7 @@
 | 7. 互動圖 | `.venv_cad\Scripts\python.exe hardware\generator\build_viewer.py --version 1` | CAD | `robot_v1/viewer.html`（本機直接開）＋ `outputs/robot_v1/hardware/viewer/`（發佈 Artifact 用） |
 
 輸出中文時，CAD 環境要先設定 `set PYTHONIOENCODING=utf-8`（PowerShell：`$env:PYTHONIOENCODING="utf-8"`）。
-CAD 環境的建立方式見根目錄 `CLAUDE.md`「工作準則」（uv 裝在 `tools/bin/`，環境在 `.venv_cad/`）。
+CAD 環境的建立方式見根目錄 `AGENTS.md`「工作準則」（uv 裝在 `tools/bin/`，環境在 `.venv_cad/`）。
 
 ## 檔案
 

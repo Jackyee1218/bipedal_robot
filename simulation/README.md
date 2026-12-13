@@ -19,5 +19,5 @@
 
 ## 修改規則
 
-`env/` 的新功能一律預設關閉；每次修改後用 `control/sim2real/evaluate.py --compare` 重跑 `flat_v1` 回歸檢查，結果必須完全一致（規則見 `control/sim2real/CLAUDE.md`）。
+`env/` 的新功能一律預設關閉；每次修改後用 `control/sim2real/evaluate.py --compare` 重跑 `flat_v1` 回歸檢查，結果必須完全一致（規則見 `control/sim2real/AGENTS.md`）。
 最近一次：2026-10-15 `regress10`（資料夾重整後），完全一致。

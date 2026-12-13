@@ -3,7 +3,10 @@
 > **計畫、狀態、下一步只寫在這裡**（2026-11-18 文件整理後的規則）。各資料夾的 README 只寫用途、執行方式與該階段的紀錄，不再寫「下一步」。
 > 待辦問題見 [`backlog.md`](backlog.md)，決策見 [`decisions.md`](decisions.md)，數字見 [`results.md`](results.md)。
 
-## 目前狀態（2026-11-25）
+## 目前狀態（2026-12-13）
+
+- **2026-12-13 開發環境改成兩台電腦**：desktop（RTX 5060 8 GB，`D:\isaacsim`、`D:\isaaclab`）跑模擬、匯出、編譯韌體；學校的 laptop 接實機測試，透過 GitHub 同步。`outputs/` 的小檔案（student 模型、匯出、`.uf2`、實機紀錄）改成白名單進 git（`decisions.md` #33），交接包只解出工具鏈到 `tools/fw_toolchain/`（#32），`CLAUDE.md` 改名 `AGENTS.md`（#34）。desktop 上 v2slow 已重新匯出並編譯成 `firmware_build/20261213_224607`（單元測試通過、標準答案和 11-24 一致），laptop `git pull` 後就能燒錄。**v2ft 的 student、所有 teacher checkpoint 還在組員的電腦上**（desktop 沒有 `outputs/`），接續訓練或 v2ft 對照前要先拿回來。
+- **使用者 2026-12-13 回報的實機問題**（細節待補）：走路時兩腳互撞而滑倒（`backlog.md` #28）；電池 115.8 g、板子約 50 g 放在機殼上，腳底貼 0.5 mm 止滑泡棉（#29）；還不確定走快或走慢比較穩。
 
 - **2026-11-25 換了新的伺服降壓模組 SD026**（8 V，持續 15 A／最大 20 A；舊的 HW-133A 3 A 已停用；規格見 `deploy/power_supply.md`，`decisions.md` #31），還沒實測走路。上機前要確認 12 V 電源的電流（約需 7.5 A）、限流調到 ≥ 15 A。新的懸空測試工具 `deploy/field_tests/hanging_test`（韌體 0.2，每顆馬達的電壓、電流、溫度、追隨誤差表）已完成，報表用假資料驗證過、**尚未上實機**；`deploy/` 已整理（`field_tests/` 新增、`jog_analyze.py` 移到 `actuator_bench/`、文件同步）。
 - 分支 `robot-v2`（已 push 到 GitHub `origin`；合併回 `master` 等使用者決定）；robot v2 已凍結（tag `robot-v2`：大腿 70、小腿 55 mm、膝 0–110°，接線方案 B）。
@@ -18,6 +21,8 @@
 
 ## 下一步
 
+> **2026-12-13**：先處理兩腳互撞（`backlog.md` #28）：使用者補充互撞時的模型、指令與情況 → 模擬中量走路時的腳距、腳碰腳比例，加 hip roll 零點偏差與軀幹加重（#29）的壓力測試 → 決定改模型（腳距懲罰＋接續微調）還是改機構（削窄腳掌）。走快或走慢等互撞處理後，在平地上用 v2ft 1.6 Hz 和 v2slow 1.0 Hz 對照。
+>
 > **2026-11-25：供電已換新模組 → 先用 `deploy/field_tests/hanging_test` 驗證供電（`check` → v2ft 0.5 倍回放 → v2ft 懸空 WALK 1.6 Hz，電壓門檻 6.5 V → v2slow 1.0 Hz），通過後 B 與全速相關的馬達測試解除阻擋。**
 >
 > **使用者 2026-11-24 調整順序**：B（v2slow 實機測試）已提前做，準備全部完成，但懸空 WALK 被供電欠壓擋下（v2ft 對照也一樣）→ **B 等換供電後重測**；接著回到 **A. 細部馬達測試**（單顆、低負載，現有供電可做）。供電（第 2 項、`backlog.md` #21）是所有行走測試的阻擋項目。
@@ -82,6 +87,7 @@ v2 的觀測、動作、控制頻率都和 v1 相同（10 DOF、student 210 維�
 
 ## Archive
 
+- 2026-12-13：desktop 環境建立（`isaacpy.cmd` 自動找 `C:`／`D:` 的 Isaac Lab、`.venv_fw`、`tools/fw_toolchain/`）；放回組員提供的 student v2slow，重新匯出與編譯韌體並進 git；`outputs/` 白名單、交接包只留工具鏈、`CLAUDE.md` → `AGENTS.md`；記錄使用者回報的兩腳互撞與電池重量（backlog #28、#29）。
 - 2026-11-25：換新伺服降壓模組 SD026（8 V，持續 15 A，待驗證；HW-133A 停用）；新增 `deploy/field_tests/hanging_test`（取代 `demo_hanging.ps1`）與韌體 0.2（每顆馬達電壓、電流遙測）；`deploy/` 文件與資料夾整理。
 - 2026-11-24：v2slow 0.5 倍開迴路回放順利（7.5 V、誤差 ≤ 3.5°），閉迴路 WALK 1.0 Hz 重試 0.27 秒仍欠壓失聯；A 開始：`deploy/actuator_bench/`（韌體 REGDUMP/STEP/SWEEP、run_bench、analyze），E0 暫存器、E1 左膝步階、E2 左膝掃頻。
 - 2026-11-24：v2slow 實機測試準備（int8 匯出與模擬確認、韌體指令範圍依匯出設定、`STATUS` 顯示模型）；懸空 WALK v2slow 0.41 秒、v2ft 0.37 秒都因供電欠壓讓伺服失聯 → 等換供電。

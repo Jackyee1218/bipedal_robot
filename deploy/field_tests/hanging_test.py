@@ -15,8 +15,11 @@ Stages (one, or `all` in order):
   .venv_fw\Scripts\python.exe deploy\field_tests\hanging_test.py all --mode walk --model v2ft --vstop 5.5
   .venv_fw\Scripts\python.exe deploy\field_tests\hanging_test.py report [--session <dir>]
 
-Firmware 0.2 builds (outputs/robot_v2/deploy/firmware_build/): v2ft 20261125_155757 (export 20261123_103850; playback =
-simulated v2ft gait, vx 0.1 m/s, 1.6 Hz), v2slow 20261125_155809 (export 20261124_193736; playback vx 0.05, 1.0 Hz).
+Firmware 0.2 builds (outputs/robot_v2/deploy/firmware_build/, the .uf2 is in git since 2026-12-13 so the laptop can
+flash after git pull): v2slow 20261213_224607 (export 20261213_224423, rebuilt on the desktop from the same student and
+calibration; playback vx 0.05, 1.0 Hz). v2ft 20261125_155757 (export 20261123_103850) exists only on the old machine:
+rebuild it once the v2ft student is back (deploy/export, deploy/firmware/build_firmware.sh) and update MODELS.
+Older v2slow build 20261125_155809 (export 20261124_193736) is the same firmware source.
 PLAY 0.5 1 = 1.5 s ramp + 8.1 s gait + 1.5 s ramp. INIT can take 11 s (tail hanging at -75 deg); we poll STATUS.
 Safety: the robot must hang free and be held; STOP at the end switches torque off (legs and tail drop). Any byte sent
 during PLAY aborts it with torque off, so nothing is sent until "PLAY done". --vstop below 6.5 V: hanging only.
@@ -47,7 +50,7 @@ JOINTS = ["left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle_pitch", "r
 SERVO_IDS = list(range(1, 11))
 MODELS = {  # firmware build, default WALK frequency (inside the model's trained range)
     "v2ft": {"build": "20261125_155757", "freq": 1.6},
-    "v2slow": {"build": "20261125_155809", "freq": 1.0},
+    "v2slow": {"build": "20261213_224607", "freq": 1.0},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run

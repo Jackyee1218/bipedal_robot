@@ -9,7 +9,7 @@
 
 | 位置 | 內容 |
 |---|---|
-| `CLAUDE.md` | 設計要求（來自實驗一的實測結果）與建模後的檢查清單 |
+| `AGENTS.md` | 設計要求（來自實驗一的實測結果）與建模後的檢查清單 |
 | `design_refs/` | 原始概念圖、尾巴平衡與腿部設計的分析、機構架構 v0.1（含互動 3D 圖） |
 | `generator/` | 各版共用的產生程式：params.yaml → 零件（build123d）→ URDF → 靜態檢查 → 互動圖，見 [`generator/README.md`](generator/README.md) |
 | `robot_v<N>/` | 每版的 `params.yaml`（唯一參數來源）、`CHANGELOG.md`、`ASSEMBLY.md`、列印檔、URDF、檢查報告；**所有版本都保留** |

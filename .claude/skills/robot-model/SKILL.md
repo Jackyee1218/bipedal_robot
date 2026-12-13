@@ -5,7 +5,7 @@ description: Workflow for turning a URDF into a working Isaac Lab robot — desi
 
 # 機器人模型流程
 
-- **實驗一（`ref_biped`）**：已完成（2026-09-18）。URDF 不可修改，所有修正都寫在 `archive/exp1_reference/shared/robots/ref_biped.py`；轉檔與檢查使用 `archive/exp1_reference/scripts/convert_ref_biped.py` 和 `check_ref_biped.py`。細節見 `archive/exp1_reference/CLAUDE.md`。實驗二可以直接參考這兩個腳本。
+- **實驗一（`ref_biped`）**：已完成（2026-09-18）。URDF 不可修改，所有修正都寫在 `archive/exp1_reference/shared/robots/ref_biped.py`；轉檔與檢查使用 `archive/exp1_reference/scripts/convert_ref_biped.py` 和 `check_ref_biped.py`。細節見 `archive/exp1_reference/AGENTS.md`。實驗二可以直接參考這兩個腳本。
 - **實驗二（`custom_biped`）**：完整執行步驟 0–5，robot 設定放在根目錄的 `core/robots/custom_biped.py`。`references/` 只能讀取，不需沿用其中的設計。
 
 ## 0. 先確認規格（尚未決定的項目見 `docs/backlog.md`，已定案的見 `docs/decisions.md`）

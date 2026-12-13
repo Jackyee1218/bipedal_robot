@@ -13,7 +13,7 @@
 | 各版本、各階段的數字 | [`results.md`](results.md) |
 | 重要的評估影片（壓縮版，git LFS） | [`videos/`](videos/README.md) |
 | 資料夾分工、依賴方向、目錄結構 | [`architecture.md`](architecture.md) |
-| 工作規則（給 Claude 與協作者） | 根目錄 [`CLAUDE.md`](../CLAUDE.md) |
+| 工作規則（給 Claude 與協作者） | 根目錄 [`AGENTS.md`](../AGENTS.md) |
 | 某個機器人版本的規格、組裝、接線 | `hardware/robot_v<N>/`（README、CHANGELOG、ASSEMBLY） |
 | v2 的腿長怎麼算出來的 | [`hardware/robot_v2/design_calc.md`](../hardware/robot_v2/design_calc.md) |
 | 某個階段怎麼執行、過程紀錄 | 該資料夾的 README；sim2real 的過程在 `control/sim2real/log_robot_v<N>.md` |

@@ -45,14 +45,20 @@ PC 端用 [`deploy/host/robot_cli.py`](../host/README.md) 送指令並記錄遙�
 ## 建置
 
 ```bash
-# PC 單元測試（MSYS2 gcc），fp32 與 int8 各跑一次
+# PC 單元測試（MSYS2 gcc），fp32 與 int8 各跑一次；MSYS2 在 laptop 是 /c/msys64、desktop 是 /d/msys64
 PATH="/c/msys64/ucrt64/bin:$PATH" bash deploy/firmware/build_host_tests.sh
 # 韌體（不燒錄）：輸出 outputs/robot_v2/deploy/firmware_build/<時間>/biped_runtime.uf2
 bash deploy/firmware/build_firmware.sh
 bash deploy/firmware/build_firmware.sh "" -DALLOW_UNVERIFIED_CALIB=ON   # 台架用
 ```
 
-工具：CMake／Ninja 裝在專案內的 `.venv_fw/`（uv，不進 git）；ARM GCC 14.2、Pico SDK 2.1、picotool 直接用交接包 `.tools/` 裡的版本（唯讀）。
+工具：CMake／Ninja 裝在專案內的 `.venv_fw/`（不進 git）；ARM GCC 14.2、Pico SDK 2.1、picotool 放在 `tools/fw_toolchain/`（不進 git，2026-12-13 起；`build_firmware.sh` 找不到時才退回舊的 `references/mango_x4_handoff_20261117/.../.tools`）。第一次在新電腦上編譯前，從交接包 zip 只解出工具鏈（約 1.2 GB，去掉說明文件與 LTO dump 工具）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\firmware\setup_toolchain.ps1 -Zip <MANGO_X4_HANDOFF_20261117-162644.zip>
+```
+
+**只燒錄不編譯**（例如在 laptop 上測實機）不需要工具鏈：編好的 `biped_runtime.uf2` 已經進 git（`docs/architecture.md`「outputs 白名單」）。
 燒錄（2026-11-23 起）：
 
 ```powershell
@@ -63,6 +69,13 @@ powershell -ExecutionPolicy Bypass -File deploy\firmware\flash_firmware.ps1 [-Uf
 燒錄不會寫馬達 EEPROM，也不會開扭矩。組員韌體的備份：`outputs/robot_v2/deploy/teammate_fw_backup_20261123/mango_servo_command.uf2`（SHA256 和交接包 MANIFEST 相同），要還原時用 `-Uf2` 燒回去。
 
 ## 紀錄
+
+### 2026-12-13：desktop 重建 v2slow 韌體（UF2 進 git）
+
+- 在 desktop（`D:\isaaclab`）建立 `.venv_fw`（系統 Python 3.14 的 venv＋cmake 4.5.1、ninja 1.13.2、pyserial 3.5），工具鏈用 `setup_toolchain.ps1` 從交接包 zip 解到 `tools/fw_toolchain/`（9173 個檔案，GCC 14.2.Rel1）。
+- 匯出 `export_student_v2slow_20261123_181749_20261213_224423` → 建置 `firmware_build/20261213_224607`：0 個警告，text 379,540 B、bss 11,880 B，UF2 759,808 B。韌體原始碼和 0.2 版（11-25）相同。
+- PC 單元測試（fp32、int8）全部通過：int8 MLP 和參考差最大 0.00021，閉迴路 4 台 × 252 步觀測誤差 5.96e-08、動作誤差 0.0159。
+- `field_tests/hanging_test.py` 的 v2slow 改用這個建置；v2ft 的建置（`20261125_155757`）只在舊電腦上，拿回 v2ft student 後要重建。
 
 ### 2026-11-25：0.2 版（馬達數據遙測）
 

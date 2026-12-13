@@ -6,7 +6,7 @@
 **2026-10-09 起**：原 `04_sim2real/` 併入這裡（訓練屬於 03「產生學生」），訓練範圍以外的壓力測試移到 [`evaluation/generalization/`](../../evaluation/generalization/README.md)。
 
 - `PROMPT.md`：這部分的需求規格（使用者 2026-10-06 同意新增）。
-- `CLAUDE.md`：規則與從 `flat_pipeline` 沿用的經驗。
+- `AGENTS.md`：規則與從 `flat_pipeline` 沿用的經驗。
 - 程式：本資料夾的 `*.py`，見下方「程式與執行方式」。
 
 **用語**：本文件與 `PROMPT.md` 寫於資料夾重整前（原 `04_sim2real/` → `03_training/sim2real/` → 2026-10-15 `control/sim2real/`），其中的「03」「03 最終模型」「03 模型」指平地訓練 `control/flat_pipeline`（最終模型 `outputs/robot_v1/control/flat_pipeline/iter3_distill_20261001_132024/model.pt`），「02」指 `control/rule_based`，「04」指本資料夾。run 內 `config.yaml`／`stats.json` 的舊路徑是歷史紀錄。

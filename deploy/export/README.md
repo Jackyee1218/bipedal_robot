@@ -57,3 +57,11 @@ tools\isaacpy.cmd deploy\export\record_golden.py --export <匯出資料夾> --st
 
 - 匯出 `export_student_v2slow_20261123_181749_20261124_193736`：int8 與 fp32 動作差最大 0.019（關節目標 0.27°）；標準答案 4 台以 0.05 m/s、1.0 Hz 走 4 秒，0.24–0.25 m、無跌倒。
 - int8 模擬閉迴路（`eval_<慢場景>_v2slow_int8_20261124_*`）：見 [`docs/results.md`](../../docs/results.md)「v2 慢步態模型 student v2slow」。
+
+## 紀錄（2026-12-13）：在 desktop 重新匯出 student v2slow
+
+student v2slow（`student.pt` SHA256 `5d8e822e…27fb9`）由組員提供，放回 `outputs/robot_v2/control/sim2real/student_v2slow_20261123_181749/`（2026-12-13 起和匯出、韌體一起進 git）。desktop 第一次使用要先 `tools\isaacpy.cmd simulation\robot_assets\convert_usd.py --version 2`（USD 不進 git）。
+
+- 匯出 `export_student_v2slow_20261123_181749_20261213_224423`：int8 與 fp32 動作差最大 0.0185（關節目標 0.27°），和 11-24 的匯出相同。
+- 標準答案（`--vx 0.05 --freq 1.0`）：4 台走 0.248／0.238／0.244／0.239 m、無跌倒，和 11-24（0.24–0.25 m）一致 → desktop 的模擬環境和原本的電腦結果相同。
+- `make_playback.py`：202 幀（4.04 秒），關節擺幅 20–61°。

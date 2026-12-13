@@ -4,7 +4,7 @@
 
 **狀態：完成，使用者已檢視影片並確認（2026-10-01）。100 episode 成功率 100%、跌倒 0%，採用 `params/robot_v1_cem1_best.json`。** 機器人：`custom_biped` v1（tag `robot-v1`）。產出：`outputs/robot_v1/control/rule_based/`。
 
-- `PROMPT.md`、`CLAUDE.md`：原始規格（不修改）。
+- `PROMPT.md`、`AGENTS.md`：原始規格（不修改）。
 - 程式：本資料夾（從 `archive/exp1_reference/rule_based/` 移植），以套件 `rule_based` 匯入（`control/` 在 `sys.path` 上）。
 - 介面：`core/interface.py`（觀測 44 維、動作 10 維、50 Hz）；環境：`simulation/env/`。
 

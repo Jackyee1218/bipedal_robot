@@ -4,7 +4,7 @@
 
 採用的參數：`params/cem2_best.json`（載入方式：`--params archive/exp1_reference/rule_based/params/cem2_best.json`）。
 
-- `PROMPT.md`、`CLAUDE.md`：從 `control/rule_based/` 複製過來的規格，測試過程中可以修改，原始版本保留在 02。
+- `PROMPT.md`、`AGENTS.md`：從 `control/rule_based/` 複製過來的規格，測試過程中可以修改，原始版本保留在 02。
 - 介面：從 `archive/exp1_reference/shared/interface.py` 匯入（觀測 38 維、動作 8 維、50 Hz），環境使用 `shared/env`。
 - 驗收標準：100 個 episode 中成功率 ≥ 70%（未跌倒、至少 10 步、距離 ≥ 0.8 × 步數 × 步長），判定函式為 `shared/metrics.py` 的 `rule_based_success`。
 
