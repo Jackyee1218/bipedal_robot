@@ -135,7 +135,7 @@ commit 前的同步檢查要包含 `docs/`。
 - **GitHub**（2026-11-18；2026-12-13 更新）：desktop 的 remote `origin` = https://github.com/Jackyee1218/bipedal_robot（push 到這裡），`upstream` = https://github.com/sevenworm7/bipedal_robot（2026-11-18 起原本的 repo，只 fetch）；兩個都是**公開** repo，不要推上組員或廠商的檔案。laptop 要 pull 同一個 `origin`。影片走 git LFS。**使用者授權：每次 commit 後直接 push 目前的 branch 到 origin**，不用再問；其他遠端操作（force push、刪 branch、改 tag、merge 回 `master`）仍要先問。`robot-v2` 合併回 `master` 等使用者決定。branch 和 tag 同名（`robot-v2`）時，push 要寫完整 refspec（`refs/heads/…`、`refs/tags/…`）。
 - **每個新增的資料夾都要有 `README.md`**，說明用途、內容、做了哪些事、如何執行；內容有變動時同步更新。
 - **CAD 用的 Python 環境（實驗二，2026-09-30 使用者同意）**：build123d 不能裝進 Isaac Lab 的環境，改用 uv 建立獨立環境，**全部放在專案目錄內**：
-  `tools/bin/uv.exe`（uv 執行檔）、`.uv/`（uv 下載的 Python 與快取，設 `UV_PYTHON_INSTALL_DIR`、`UV_CACHE_DIR`）、`.venv_cad/`（build123d 環境）。三者都不進 git。
+  `tools/bin/uv.exe`（uv 執行檔）、`.uv/`（uv 下載的 Python 與快取，設 `UV_PYTHON_INSTALL_DIR`、`UV_CACHE_DIR`）、`.venv_cad/`（build123d 環境）。三者都不進 git。desktop 沒有 uv，`.venv_cad` 用系統 Python 3.14 的 `python -m venv` 建立，裝 `build123d pyyaml numpy`（2026-12-14，build123d 0.14）。
   CAD 程式一律用這個環境執行，模擬與訓練仍用 `tools\isaacpy.cmd`。
 - **韌體與實機工具的 Python 環境（2026-11-19）**：`.venv_fw/`（不進 git；laptop 用 uv 建立，desktop 用系統 Python 3.14 的 `python -m venv`），裝 CMake、Ninja（編譯芒果磚韌體）與 pyserial（`deploy/host/`）。ARM 工具鏈、Pico SDK、picotool 放在 `tools/fw_toolchain/`（不進 git，從交接包 zip 解出；2026-12-13 起）。**只燒錄、不編譯的電腦只需要 `.venv_fw`（pyserial），不需要工具鏈**。做法見 `deploy/firmware/README.md`。
 - Isaac Lab 3.0 的 API 與舊版差異很大（四元數 XYZW、`.torch`、`_index` 寫入方法、巢狀的 URDF 匯入結果），動手前先看 `/isaac-run` skill 的陷阱清單。

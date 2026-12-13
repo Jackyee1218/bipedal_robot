@@ -94,6 +94,8 @@ HIP_LATERAL_OFFSET = _L["hip_spacing"] / 2 * _MM
 HIP_ROLL_HEIGHT = (_L["ankle_height"] + _L["shin"] + _L["thigh"] + _L["hip_roll_to_pitch"]) * _MM
 FOOT_LENGTH_FWD = FOOT_LENGTH_BACK = _L["foot"]["length"] / 2 * _MM
 FOOT_WIDTH = _L["foot"]["width"] * _MM
+FOOT_LATERAL_OFFSET = _L["foot"].get("offset_y", 0.0) * _MM
+"""Sole centre offset outward from the ankle axis [m] (left +y, right -y); 0 before robot v3."""
 TAIL_LENGTH = _P["tail"]["length"] * _MM
 TOTAL_MASS = _MP["total_mass_g"] * 1e-3
 FOOT_MASS = _MP["links"]["left_foot"]["mass_g"] * 1e-3

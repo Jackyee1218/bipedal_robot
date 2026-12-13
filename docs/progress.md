@@ -3,7 +3,10 @@
 > **計畫、狀態、下一步只寫在這裡**（2026-11-18 文件整理後的規則）。各資料夾的 README 只寫用途、執行方式與該階段的紀錄，不再寫「下一步」。
 > 待辦問題見 [`backlog.md`](backlog.md)，決策見 [`decisions.md`](decisions.md)，數字見 [`results.md`](results.md)。
 
-## 目前狀態（2026-12-13）
+## 目前狀態（2026-12-14）
+
+- **2026-12-14 開了 robot v3 候選版**（`hardware/robot_v3/`，未凍結）：腳掌往外 8 mm（兩腳內緣 5 → 21 mm）、尾端 40 → 60 g、電池 115.8 g／板子 50 g（整機 783 g，站姿和 v2 幾乎相同；`decisions.md` #38）；零件、URDF、靜態、干涉（0）、`urdf_inspect`（0 warning）、USD、模擬站立 5 秒（傾斜 0.5°）都通過。只需要重印 `foot.stl`、換尾端配重。代價是尾巴要多擺約 15° 才有 v2 的單腳裕度（`robot_v3/design_calc.md`）。四種腳掌方案比較：`robot_v3/foot_variants.html`。待使用者決定方案、量電池位置、泡棉厚度（3–15 mm）後凍結（`backlog.md` #29、#30）。desktop 也建好了 `.venv_cad`（系統 Python 3.14 + build123d 0.14）。
+- **下一個模型**（`backlog.md` #31，做法待使用者確認）：在 v3 上照原本流程重新產生 teacher，步態一開始就要求腳掌平貼、固定步寬、自己抬腳（實機不送 `clearance`）。
 
 - **2026-12-13 開發環境改成兩台電腦**：desktop（RTX 5060 8 GB，`D:\isaacsim`、`D:\isaaclab`）跑模擬、匯出、編譯韌體；學校的 laptop 接實機測試，透過 GitHub 同步。`outputs/` 的小檔案（student 模型、匯出、`.uf2`、實機紀錄）改成白名單進 git（`decisions.md` #33），交接包只解出工具鏈到 `tools/fw_toolchain/`（#32），`CLAUDE.md` 改名 `AGENTS.md`（#34）。desktop 上 v2slow 已重新匯出並編譯成 `firmware_build/20261213_224607`（單元測試通過、標準答案和 11-24 一致），laptop `git pull` 後就能燒錄。**v2ft 的 student、所有 teacher checkpoint 還在組員的電腦上**（desktop 沒有 `outputs/`），接續訓練或 v2ft 對照前要先拿回來。
 - **2026-12-13 viewer 加多視角、重心與支撐面、腳掌位移、影片對照、模擬真值驗證**（檢視器與 Isaac Lab 真值：姿態 ≤ 0.1°、腳踝 ≤ 0.015 mm、重心 ≤ 0.01 mm）。**用它發現 v2slow 在模擬中就有 18% 的幀兩腳掌接觸、46% 的幀一腳在另一腳上方**（`backlog.md` #28）→ 下一步的模型訓練要處理腳距。

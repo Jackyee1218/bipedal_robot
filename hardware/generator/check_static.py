@@ -91,8 +91,9 @@ def sole_height(body: Body, T, side):
     R, p = T[f"{side}_foot"]
     z_an = body.lay.joint(f"{side}_ankle_pitch").origin[2]
     zs = []
+    off = fp.get("offset_y", 0.0) * (1 if side == "left" else -1)   # sole centre offset outward (v3)
     for dx in (-fp["length"] / 2, fp["length"] / 2):
-        for dy in (-fp["width"] / 2, fp["width"] / 2):
+        for dy in (off - fp["width"] / 2, off + fp["width"] / 2):
             zs.append((R @ np.array([dx, dy, -z_an]) + p)[2])
     return min(zs)
 
@@ -179,7 +180,7 @@ def main():
     def single_pose(ty, r):
         qq = dict(swing, tail_yaw=ty, left_hip_roll=r, right_hip_roll=r)
         Tl = b.fk(qq, base_R=rot((1, 0, 0), -r))
-        inner = Tl["left_foot"][1][1] - fw / 2
+        inner = Tl["left_foot"][1][1] + p["legs"]["foot"].get("offset_y", 0.0) - fw / 2
         return b.com(Tl)[1] - inner, Tl
 
     single = {}
@@ -212,7 +213,7 @@ def main():
     md += [f"| {c} | {j} | {t:.3f} | {t / stall:.0%} | {t / rated:.0%} |" for c, j, t in rows]
     md += ["", f"單腳支撐（左腳站、右腳抬起；沒有 ankle roll，腳掌平貼 → 支撐腿在正面維持垂直，靠 hip_roll 讓軀幹往支撐側傾）。"
            f"靜態站穩的條件是全身重心落在腳掌內緣以內至少 {margin:.0f} mm（腳掌內緣距身體中線 "
-           f"{p['legs']['hip_spacing'] / 2 - fw / 2:.1f} mm）：", "",
+           f"{p['legs']['hip_spacing'] / 2 + p['legs']['foot'].get('offset_y', 0.0) - fw / 2:.1f} mm）：", "",
            "| tail_yaw (deg) | 軀幹不傾斜時重心在內緣內側 (mm) | 需要的軀幹側傾 (deg) | 支撐側 hip_roll 扭矩 (N·m) |", "|---|---|---|---|"]
     for ty, v in single.items():
         rr = v["torso_roll_deg"]

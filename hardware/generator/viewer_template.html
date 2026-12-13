@@ -215,7 +215,9 @@ if (typeof THREE === "undefined" || !THREE.STLLoader || !THREE.OrbitControls) {
   // ---------------- pose
   const pose = {}; R.joints.forEach(j => pose[j.name] = 0);
   const FL = R.foot.length / 2, FW = R.foot.width / 2, AH = R.foot.ankle_height;
-  const corners = [[-FL, -FW], [FL, -FW], [FL, FW], [-FL, FW]].map(([x, y]) => new THREE.Vector3(x, y, -AH));
+  const FOFF = R.foot.offset_y || 0;   // sole centre offset outward from the ankle (v3): +y on the left foot, -y on the right
+  const cornersOf = (s) => [[-FL, -FW], [FL, -FW], [FL, FW], [-FL, FW]].map(([x, y]) => new THREE.Vector3(x, y + s * FOFF, -AH));
+  const footCorners = { left_foot: cornersOf(1), right_foot: cornersOf(-1) };
 
   function hull(P) {
     if (P.length < 3) return P.slice();
@@ -242,7 +244,7 @@ if (typeof THREE === "undefined" || !THREE.STLLoader || !THREE.OrbitControls) {
     for (const k in J) J[k].g.quaternion.setFromAxisAngle(J[k].axis, pose[k] * DEG);
     root.position.set(0, 0, 0); root.updateMatrixWorld(true);
     const w = new THREE.Vector3(); let minZ = Infinity; const feet = [];
-    for (const f of ["left_foot", "right_foot"]) for (const c of corners) { w.copy(c); L[f].localToWorld(w); feet.push([w.x, w.y, w.z]); minZ = Math.min(minZ, w.z); }
+    for (const f of ["left_foot", "right_foot"]) for (const c of footCorners[f]) { w.copy(c); L[f].localToWorld(w); feet.push([w.x, w.y, w.z]); minZ = Math.min(minZ, w.z); }
     root.position.z = -minZ; root.updateMatrixWorld(true);
     const pts = feet.filter(p => p[2] - minZ < 1.5).map(p => [p[0], p[1]]);
     const poly = hull(pts);

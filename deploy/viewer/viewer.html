@@ -290,13 +290,17 @@ th { color: var(--muted); font-weight: 500; font-size: 11.5px }
     }
     for (const x of [-FL, FL]) for (const y of [-FW, FW]) for (const z of lin(-AH, -AH + TH, 1.25)) footPts.push(new THREE.Vector3(x, y, z));
   }
-  function boxDist(p) {  // signed distance from a point (foot frame) to the sole box; negative inside
-    const dx = Math.abs(p.x) - FL, dy = Math.abs(p.y) - FW, dz = Math.abs(p.z - ZC) - TH / 2;
+  // robot v3: the sole centre is offset outward from the ankle by R.foot.offset_y (+y on the left foot, -y on the right)
+  const FOFF = R.foot.offset_y || 0, SGN = { left_foot: 1, right_foot: -1 };
+  const footPtsOf = { left_foot: footPts.map(p => p.clone().setY(p.y + FOFF)), right_foot: footPts.map(p => p.clone().setY(p.y - FOFF)) };
+  function boxDist(p, cy) {  // signed distance from a point (foot frame) to the sole box centred at y = cy; negative inside
+    const dx = Math.abs(p.x) - FL, dy = Math.abs(p.y - cy) - FW, dz = Math.abs(p.z - ZC) - TH / 2;
     const out = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
     return out > 0 ? out : Math.max(dx, dy, dz);
   }
-  const corners = [[-FL, -FW], [FL, -FW], [FL, FW], [-FL, FW]].map(([x, y]) => new THREE.Vector3(x, y, -AH));
-  const soleCenter = new THREE.Vector3(0, 0, -AH);
+  const cornersOf = (s) => [[-FL, -FW], [FL, -FW], [FL, FW], [-FL, FW]].map(([x, y]) => new THREE.Vector3(x, y + s * FOFF, -AH));
+  const corners = { left_foot: cornersOf(1), right_foot: cornersOf(-1) };
+  const soleCenter = { left_foot: new THREE.Vector3(0, FOFF, -AH), right_foot: new THREE.Vector3(0, -FOFF, -AH) };
 
   // masses: link masses of the model (include the placeholder electronics) + optional measured electronics
   const E = R.electronics || {};
@@ -331,7 +335,7 @@ th { color: var(--muted); font-weight: 500; font-size: 11.5px }
     for (let j = 0; j < 10; j++) rb.J[JOINTS[j]].g.quaternion.setFromAxisAngle(rb.J[JOINTS[j]].axis, q[j]);
     rb.root.position.set(0, 0, 0); rb.root.updateMatrixWorld(true);
     let minZ = Infinity;
-    for (const foot of ["left_foot", "right_foot"]) for (const c of corners) { tmp.copy(c); rb.L[foot].localToWorld(tmp); minZ = Math.min(minZ, tmp.z); }
+    for (const foot of ["left_foot", "right_foot"]) for (const c of corners[foot]) { tmp.copy(c); rb.L[foot].localToWorld(tmp); minZ = Math.min(minZ, tmp.z); }
     rb.root.position.z = -minZ; rb.root.updateMatrixWorld(true);
     return a;
   }
@@ -342,11 +346,11 @@ th { color: var(--muted); font-weight: 500; font-size: 11.5px }
     let best = Infinity;
     for (const [a, b] of [["left_foot", "right_foot"], ["right_foot", "left_foot"]]) {
       mA.copy(rb.L[a].matrixWorld).invert().multiply(rb.L[b].matrixWorld);
-      for (const p0 of footPts) { const d = boxDist(tmp.copy(p0).applyMatrix4(mA)); if (d < best) best = d; }
+      for (const p0 of footPtsOf[b]) { const d = boxDist(tmp.copy(p0).applyMatrix4(mA), SGN[a] * FOFF); if (d < best) best = d; }
     }
     return { gap: Math.max(0, best), overlap: best <= 0.5, stacked: polysOverlap(feetPoly(rb, "left_foot"), feetPoly(rb, "right_foot")) };
   }
-  function feetPoly(rb, foot) { return corners.map(c => { tmp.copy(c); rb.L[foot].localToWorld(tmp); return [tmp.x, tmp.y]; }); }
+  function feetPoly(rb, foot) { return corners[foot].map(c => { tmp.copy(c); rb.L[foot].localToWorld(tmp); return [tmp.x, tmp.y]; }); }
   function polysOverlap(A, B) {  // convex polygons, separating axis test in the ground plane, 1 mm tolerance
     for (const P of [A, B]) for (let i = 0; i < P.length; i++) {
       const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length], nx = y2 - y1, ny = x1 - x2, n = Math.hypot(nx, ny) || 1;
@@ -394,8 +398,8 @@ th { color: var(--muted); font-weight: 500; font-size: 11.5px }
   function feetInfo(rb) {
     const out = { feet: [], pts: [] };
     for (const foot of ["left_foot", "right_foot"]) {
-      const cs = corners.map(c => { tmp.copy(c); rb.L[foot].localToWorld(tmp); return [tmp.x, tmp.y, tmp.z]; });
-      tmp.copy(soleCenter); rb.L[foot].localToWorld(tmp);
+      const cs = corners[foot].map(c => { tmp.copy(c); rb.L[foot].localToWorld(tmp); return [tmp.x, tmp.y, tmp.z]; });
+      tmp.copy(soleCenter[foot]); rb.L[foot].localToWorld(tmp);
       const lift = Math.min(...cs.map(c => c[2]));
       out.feet.push({ c: [tmp.x, tmp.y], lift, contact: lift < CONTACT_MM, cs });
       for (const c of cs) if (c[2] < CONTACT_MM) out.pts.push([c[0], c[1]]);
