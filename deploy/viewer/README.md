@@ -50,7 +50,7 @@ powershell -ExecutionPolicy Bypass -File deploy\field_tests\hanging_test.ps1 all
 
 ```powershell
 $env:CUSTOM_BIPED_VERSION = "2"
-tools\isaacpy.cmd deploy\viewer\record_sim_session.py --student outputs/robot_v2/control/sim2real/student_v2slow_20261123_181749/student.pt --vx 0.05 --freq 1.0
+tools\isaacpy.cmd deploy\viewer\record_sim_session.py --student outputs/robot_v2/control/sim2real/student_v2slow_20261123_181749/student.pt --vx 0.05 --freq 1.0 --clearance 0.035
 .venv_fw\Scripts\python.exe deploy\viewer\golden_to_session.py outputs\robot_v2\deploy\export_<...> --env 0
 ```
 

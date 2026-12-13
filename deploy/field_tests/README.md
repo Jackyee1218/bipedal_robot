@@ -31,6 +31,7 @@ powershell -ExecutionPolicy Bypass -File deploy\field_tests\hanging_test.ps1 che
 powershell -ExecutionPolicy Bypass -File deploy\field_tests\hanging_test.ps1 report [--session <資料夾>]
 ```
 
+- **`--clearance`（2026-12-14 新增，預設 0 = 不送）**：`WALK` 的抬腳高度指令。使用者 2026-12-14 決定實機測試不依賴這個指令（下一版模型要自己抬腳）。現有兩個 student 訓練時這個指令是 0.01–0.035 m；模擬 v2slow 0.05 m/s、1.0 Hz：0 時兩腳掌接觸 18% 的走路幀、腳最高抬 5.9 mm，0.035 時 0%、9.6 mm（`deploy/viewer/README.md`），只作對照用。
 - 其他參數：`--rate` 0.05–1、`--loops` 1–5、`--vx`（預設 0.05）、`--freq`（預設 v2ft 1.6、v2slow 1.0；實際範圍由韌體依模型檢查）、`--seconds` 1–30、`--vstop` 5.5–7.0（韌體預設 6.5；低於 6.5 只限懸空）、`--port`、`--yes`（略過「是否懸空」的確認）。
 - 韌體 0.2 版（`outputs/robot_v2/deploy/firmware_build/`）：v2ft `20261125_155757`（匯出 `20261123_103850`，回放模擬中 vx 0.1 m/s、1.6 Hz 的步態）、v2slow `20261125_155809`（匯出 `20261124_193736`，回放 0.05 m/s、1.0 Hz）。
 - 韌體 0.2 的改動：`TELEM 1` 時 `PLAY` 每週期輸出一行 `PLT`（10 顆的位置、目標、電壓、溫度、負載、電流）；`T` 行末端加上每顆的電壓、溫度（共 85 欄，前 65 欄不變）；`STATUS` 的 `MODEL` 行加上 `build=`、`playback=`。

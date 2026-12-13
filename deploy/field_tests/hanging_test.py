@@ -208,7 +208,7 @@ def stage_run(port: str, a) -> Path:
         gait_s = 202 / 50.0 / a.rate * a.loops
         desc = f"PLAY {a.rate} x{a.loops}: gait {gait_s:.1f} s, about {gait_s + 3:.1f} s with the ramps"
     else:
-        desc = f"WALK vx={a.vx} m/s freq={a.freq} Hz for {a.seconds} s, voltage stop {a.vstop or 6.5} V"
+        desc = f"WALK vx={a.vx} m/s freq={a.freq} Hz clearance={a.clearance} m for {a.seconds} s, voltage stop {a.vstop or 6.5} V"
     print(f"\n=== Stage 3: {a.model} {desc} ===")
     if a.vstop and a.vstop < 6.5:
         print(f"[run] WARNING voltage stop lowered to {a.vstop} V: hanging tests only")
@@ -248,7 +248,7 @@ def stage_run(port: str, a) -> Path:
         else:
             b.send("TELEM 1")
             list(b.lines(0.3))
-            b.send(f"WALK {a.vx} {a.freq}")
+            b.send(f"WALK {a.vx} {a.freq}" + (f" {a.clearance}" if a.clearance else ""))
             t_walk = time.time()
             faulted = False
             for line in b.lines(a.seconds):
@@ -353,6 +353,10 @@ def main() -> None:
     ap.add_argument("--vx", type=float, default=0.05, help="walk: m/s")
     ap.add_argument("--freq", type=float, help="walk: Hz (default v2ft 1.6, v2slow 1.0)")
     ap.add_argument("--seconds", type=float, default=6.0, help="walk: 1-30 s")
+    # Swing-apex command. Default 0 = plain "WALK vx freq" (user 2026-12-14: real-robot tests must not rely on it; the next
+    # model learns its foot lift without the command). The current students were trained with 0.01-0.035 m; simulated
+    # v2slow at 0.05 m/s, 1.0 Hz: soles touch in 18% of walking frames with 0, 0% with 0.035 (deploy/viewer/README.md).
+    ap.add_argument("--clearance", type=float, default=0.0, help="walk: swing apex command 0-0.035 m (default 0: not sent)")
     ap.add_argument("--vstop", type=float, help="voltage stop 5.5-7.0 V (firmware default 6.5 V)")
     ap.add_argument("--session", type=Path, help="report: session folder (default newest)")
     ap.add_argument("--yes", action="store_true", help="skip the 'robot is hanging' question")

@@ -31,6 +31,7 @@ p.add_argument("--stand_s", type=float, default=1.0)
 p.add_argument("--walk_s", type=float, default=8.0)
 p.add_argument("--vx", type=float, default=0.05)
 p.add_argument("--freq", type=float, default=1.0)
+p.add_argument("--clearance", type=float, default=0.0, help="swing apex command [m], as WALK <vx> <freq> [clearance] (firmware default 0)")
 p.add_argument("--seed", type=int, default=0)
 AppLauncher.add_app_launcher_args(p)
 a = p.parse_args()
@@ -48,7 +49,8 @@ from sim2real.common import make_env  # noqa: E402
 
 torch.manual_seed(a.seed)
 student = (ROOT / a.student).resolve()
-name = f"{student.parent.name}_{a.scenario}_vx{a.vx:.2f}_f{a.freq:.1f}_{datetime.now():%Y%m%d_%H%M%S}"
+clr = f"_c{a.clearance * 1000:.0f}" if a.clearance else ""
+name = f"{student.parent.name}_{a.scenario}_vx{a.vx:.2f}_f{a.freq:.1f}{clr}_{datetime.now():%Y%m%d_%H%M%S}"
 out = ROOT / "outputs" / "robot_v2" / "deploy" / "sim_sessions" / name
 out.mkdir(parents=True, exist_ok=False)
 cfg = PipelineCfg()
@@ -114,9 +116,10 @@ write(2)
 for _ in range(int(round(a.stand_s / DT))):
     env.step(zero)
     write(2)
-log.write(f"{t_wall + step * DT:.3f} >> WALK {a.vx:.3f} {a.freq:.2f}\n")
+log.write(f"{t_wall + step * DT:.3f} >> WALK {a.vx:.3f} {a.freq:.2f} {a.clearance:.3f}\n")
 env.cmd_vx[:] = a.vx
 env.gait_freq[:] = a.freq
+env.clearance_cmd[:] = a.clearance
 env._get_observations()
 act = agent.compute_action(None)
 fell = False
@@ -130,6 +133,6 @@ for _ in range(int(round(a.walk_s / DT))):
     act = agent.compute_action(None)
 log.close()
 (out / "test.txt").write_text(f"simulation with ground truth: {student.parent.name}, {a.scenario}, WALK {a.vx} {a.freq}, "
-                              f"{step} steps{' (ended early)' if fell else ''}\n", encoding="utf-8")
+                              f"clearance {a.clearance}, {step} steps{' (ended early)' if fell else ''}\n", encoding="utf-8")
 print(f"[sim_session] {step} steps, fell={fell}, mass {float(mass.sum()) * 1000:.1f} g -> {out}")
 app.close()
