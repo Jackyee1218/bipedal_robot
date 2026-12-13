@@ -15,6 +15,15 @@ Per-env score (higher is better):
 The chatter term keeps the search away from gaits that bounce on the sole edges; the progress term
 keeps it away from shuffling (few steps, sliding feet).
 
+Gait-quality terms (robot v3 onward, backlog #31; ``simulation/gait_quality.py``, all 0 by default):
+    - w_gap * (clip(touch_frac / 0.05, 0, 3) + clip((gap_target - gap_min) / gap_target, 0, 3))   feet apart
+    - w_flat * clip(touchdown |roll| / 3 deg, 0, 3)                                               flat landing
+    - w_lift * clip(|swing apex - lift_target| / 5 mm, 0, 3)                                      fixed lift
+    - w_cp * (clip(cp_out_frac / 0.1, 0, 3) + clip(-liftoff margin / 5 mm, 0, 3))                 capture point
+    - w_slip * clip(stance slip / 20 mm/s, 0, 3)
+    - w_fast * clip(fast_frac / 0.10, 0, 3)          any joint above 80 % of the servo speed cap (knee, tail)
+    - w_torque * clip(over_rated_frac / 0.25, 0, 3)   any joint above the rated torque
+
 Output: ``outputs/robot_v<N>/control/rule_based/<tag>_<timestamp>/{history.json, best_params.json}``.
 
 Usage:
@@ -49,6 +58,16 @@ parser.add_argument("--w_speed", type=float, default=0.0)
 parser.add_argument("--w_lat", type=float, default=0.0)
 parser.add_argument("--w_heading", type=float, default=0.0)
 parser.add_argument("--lat_norm", type=float, default=0.10, help="Max lateral offset [m] that costs w_lat.")
+parser.add_argument("--scenario", type=str, default=None, help="Env scenario (simulation/env/scenarios.py), e.g. flat_slow_v1.")
+parser.add_argument("--w_gap", type=float, default=0.0)
+parser.add_argument("--gap_target", type=float, default=0.005, help="Smallest wanted sole gap [m].")
+parser.add_argument("--w_flat", type=float, default=0.0)
+parser.add_argument("--w_lift", type=float, default=0.0)
+parser.add_argument("--lift_target", type=float, default=0.020, help="Wanted swing apex [m].")
+parser.add_argument("--w_cp", type=float, default=0.0)
+parser.add_argument("--w_slip", type=float, default=0.0)
+parser.add_argument("--w_fast", type=float, default=0.0)
+parser.add_argument("--w_torque", type=float, default=0.0)
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -58,7 +77,9 @@ import torch  # noqa: E402
 from rule_based import RuleBasedBipedController, RuleBasedCfg  # noqa: E402
 from rule_based.runs import new_run_dir  # noqa: E402
 from core.robots import get_robot  # noqa: E402
+from simulation.gait_quality import GaitQualityTracker, aggregate_quality  # noqa: E402
 from simulation.rollout import aggregate, run_first_episodes  # noqa: E402
+from simulation.env.scenarios import apply_scenario  # noqa: E402
 from simulation.env import BipedWalkEnv, BipedWalkEnvCfg  # noqa: E402
 
 RB = get_robot("custom_biped")
@@ -70,10 +91,14 @@ BOUNDS = {
     "sway_shape": (0.3, 1.5),
     "swing_abduct": (-0.10, 0.15),
     "swing_x_delay": (0.0, 0.5),
+    "lift_shape": (0.0, 1.0),
+    "lean_amp": (0.0, 0.26),
+    "lean_lead": (-0.25, 0.25),
+    "lean_shape": (0.3, 1.5),
     "step_scale": (0.5, 2.0),
     "stance_leg_length": (0.9 * _R0, 1.04 * _R0),
     "stance_extend": (0.0, 1.0),
-    "lift_height": (0.1 * RB.MAX_LIFT, 0.6 * RB.MAX_LIFT),
+    "lift_height": (0.1 * RB.MAX_LIFT, 0.95 * RB.MAX_LIFT),
     "foot_x_offset": (_X0 - 0.02, _X0 + 0.02),
     "k_vx_place": (0.0, 0.3),
     "k_vy_place": (0.0, 0.3),
@@ -103,8 +128,29 @@ def score_envs(ep: dict, episode_s: float) -> torch.Tensor:
     speed_err = (ep["mean_vx"] / cmd - 1.0).abs().clamp(0.0, 1.5)
     lat = (ep["max_abs_lateral"] / a.lat_norm).clamp(0.0, 3.0)
     head = (ep["max_abs_heading_error"] / 0.1745).clamp(0.0, 3.0)
-    return (ep["success"] + prog - 0.5 * chatter - 0.5 * ep["fell"]
-            - a.w_speed * speed_err - a.w_lat * lat - a.w_heading * head)
+    score = (ep["success"] + prog - 0.5 * chatter - 0.5 * ep["fell"]
+             - a.w_speed * speed_err - a.w_lat * lat - a.w_heading * head)
+    if "q_gap_min" in ep:  # NaN (event never measured, e.g. a fall before settling) counts as the worst value
+        def q(k, worst):
+            return torch.nan_to_num(ep[k], nan=worst)
+        gap = (q("q_touch_frac", 1.0) / 0.05).clamp(0, 3) + ((a.gap_target - q("q_gap_min", -1.0)) / a.gap_target).clamp(0, 3)
+        flat = (q("q_td_roll", 1.0) / 0.0524).clamp(0, 3)
+        lift = ((q("q_apex_mean", 0.0) - a.lift_target).abs() / 0.005).clamp(0, 3)
+        cp = (q("q_cp_out_frac", 1.0) / 0.1).clamp(0, 3) + (-q("q_liftoff_margin", -1.0) / 0.005).clamp(0, 3)
+        slip = (q("q_slip", 1.0) / 0.02).clamp(0, 3)
+        fast = (q("q_fast_frac", 1.0) / 0.10).clamp(0, 3)
+        torque = (q("q_over_rated_frac", 1.0) / 0.25).clamp(0, 3)
+        score = (score - a.w_gap * gap - a.w_flat * flat - a.w_lift * lift - a.w_cp * cp - a.w_slip * slip
+                 - a.w_fast * fast - a.w_torque * torque)
+    return score
+
+
+def _qline(qa: dict) -> str:
+    g = lambda k: qa.get(k, {}).get("median", float("nan"))  # noqa: E731
+    return (f"gap {g('gap_min_mm'):.1f} touch {g('touch_frac_pct'):.1f}% roll {g('td_roll_deg'):.1f} "
+            f"apex {g('apex_mean_mm'):.1f} lo {g('liftoff_margin_mm'):+.1f} out {g('cp_out_frac_pct'):.0f}% "
+            f"fast {g('fast_frac_pct'):.1f}% >rated {g('over_rated_frac_pct'):.0f}% lean {g('torso_roll_max_deg'):.1f} "
+            f"tail {g('tail_yaw_max_deg'):.0f}")
 
 
 def evaluate(env, ctrl, names, cand: torch.Tensor, envs_per: int, episode_s: float):
@@ -114,7 +160,9 @@ def evaluate(env, ctrl, names, cand: torch.Tensor, envs_per: int, episode_s: flo
     cid = cid.clamp_max(p - 1)
     for d, name in enumerate(names):
         ctrl.override(name, cand[cid, d])
-    ep = run_first_episodes(env, ctrl)
+    tracker = GaitQualityTracker(env)
+    ep = run_first_episodes(env, ctrl, frame_cb=tracker.update)
+    ep.update(tracker.summary())
     s = score_envs(ep, episode_s)
     used = torch.arange(env.num_envs, device=env.device) < p * envs_per
     scores = torch.zeros(p, device=env.device).index_add_(0, cid[used], s[used]) / envs_per
@@ -138,6 +186,8 @@ def main():
     env_cfg.scene.num_envs = num_envs
     env_cfg.episode_length_s = args_cli.episode_s
     env_cfg.record_episodes = True
+    if args_cli.scenario:
+        apply_scenario(env_cfg, args_cli.scenario)
     env = BipedWalkEnv(env_cfg)
     dev = env.device
     ctrl = RuleBasedBipedController(env.rb, env.num_envs, dev, RuleBasedCfg())
@@ -167,6 +217,7 @@ def main():
             "score_pop_mean": round(float(scores.mean()), 4),
             "all_envs": aggregate(ep, used),
             "best_candidate_envs": aggregate(ep, m_best),
+            "best_candidate_quality": aggregate_quality(ep, m_best),
             "mean": {n: round(float(v), 4) for n, v in zip(names, mean)},
             "std": {n: round(float(v), 4) for n, v in zip(names, std)},
         }
@@ -179,7 +230,7 @@ def main():
         print(f"[cem] gen {g:2d} | best {row['score_best']:.3f} mean-cand {row['score_mean_candidate']:.3f} "
               f"pop {row['score_pop_mean']:.3f} | pop succ {a['success_rate']:.3f} fall {a['fall_rate']:.3f} "
               f"| best succ {b['success_rate']:.2f} dist {b['mean_distance_m']:.2f} steps {b['mean_steps']:.1f} "
-              f"| {row['time_s']} s", flush=True)
+              f"| {_qline(row['best_candidate_quality'])} | {row['time_s']} s", flush=True)
 
     # final re-evaluation of the best archived candidates + the final mean on more envs
     archive.sort(key=lambda x: x[0], reverse=True)
@@ -188,7 +239,8 @@ def main():
     scores, ep, cid, used = evaluate(env, ctrl, names, cand, args_cli.final_envs_per, args_cli.episode_s)
     final = []
     for i, f in enumerate(finals):
-        final.append({"params": f, "score": round(float(scores[i]), 4), **aggregate(ep, used & (cid == i))})
+        final.append({"params": f, "score": round(float(scores[i]), 4), **aggregate(ep, used & (cid == i)),
+                      "quality": aggregate_quality(ep, used & (cid == i))})
     final.sort(key=lambda r: r["score"], reverse=True)
     (out_dir / "final.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
     (out_dir / "best_params.json").write_text(json.dumps(final[0]["params"], indent=2), encoding="utf-8")

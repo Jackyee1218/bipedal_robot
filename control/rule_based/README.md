@@ -35,6 +35,7 @@ rule-based 過程中發現的機器人問題記到 `docs/backlog.md`（原 `hard
 | 3. 參數搜尋（CEM） | `tools\isaacpy.cmd control\rule_based\optimize.py --tag cem1 --gens 30 --w_speed 1 --w_lat 0.3 --w_heading 0.3` | `cem*`：history.json、final.json、best_params.json、objective.json |
 | 4. 正式評估 | `tools\isaacpy.cmd control\rule_based\evaluate.py --params <json> --episodes 100 --push` | `eval*`：stats.json、episodes_*.pt |
 | 5. 評估影片 | `tools\isaacpy.cmd control\rule_based\record_videos.py --params <json> --enable_cameras` | `videos_*`：慢／中／快＋失敗案例，HUD 格式依 `/eval-video` |
+| 6. 老師審查影片（v3 起） | `tools\isaacpy.cmd control\rule_based\review_videos.py --params <json> --scenario flat_slow_v1 --enable_cameras` | `videos_review_*`：每個指令一段四視角影片（斜前方＋HUD、俯視重心圖、側面、正面低角度）、`review.md`／`review.json`（步態品質指標）。**給使用者看過、通過後才進入訓練** |
 
 run 資料夾名稱含日期與時間，已存在時程式會停下來（`runs.py`），不會覆寫。實驗一的 `sweep.py`（格點掃描）沒有移植：參數超過 10 個時格點掃描無效，直接用 CEM。
 
@@ -46,7 +47,7 @@ run 資料夾名稱含日期與時間，已存在時程式會停下來（`runs.p
 | `leg_kinematics.py` | 平面兩連桿 IK/FK（與實驗一相同） |
 | `controller.py` | `RuleBasedBipedController` |
 | `runs.py` | 建立不會覆寫的 run 資料夾 |
-| `check_ik.py`、`diagnose.py`、`optimize.py`、`evaluate.py`、`record_videos.py` | 見上表 |
+| `check_ik.py`、`diagnose.py`、`optimize.py`、`evaluate.py`、`record_videos.py`、`review_videos.py` | 見上表。`optimize.py`、`evaluate.py` 有 `--scenario`（例如 `flat_slow_v1`）；`optimize.py` 的 `--w_gap`、`--w_flat`、`--w_lift`、`--w_cp`、`--w_slip`、`--w_fast`、`--w_torque` 把步態品質（`simulation/gait_quality.py`）加進評分 |
 | `params/` | CEM 找到的參數檔 |
 
 ## 和實驗一的差異

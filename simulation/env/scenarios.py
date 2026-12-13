@@ -101,6 +101,12 @@ SCENARIOS.update({
                                     "gait_var": _GAIT_VAR},
 })
 
+# robot v3 command range (user decision 2026-12-14, decisions.md #39): 0.9-1.1 Hz, at most ~31 mm per step
+_SLOW_CMD_V2 = {"gait_freq_range": (0.9, 1.1), "cmd_vx_range": (0.03, 0.055), "target_air_time": 0.25}
+SCENARIOS.update({
+    "flat_slow_v2": {**_SLOW_CMD_V2, "dr": _SLOW_SERVO},
+})
+
 SINGLE_ITEM_PROBES: dict[str, dict] = {k: {"dr": {k: v}} for k, v in _MODERATE_DR.items()}
 """One moderate-range item at a time (diagnostic only, not a training scenario): which item hurts a policy most."""
 

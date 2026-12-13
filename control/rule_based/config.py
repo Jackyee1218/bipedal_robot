@@ -12,6 +12,7 @@ per-env values with :meth:`RuleBasedBipedController.override`.
 
 Changes from experiment 1: robot-scale defaults come from the robot module; the tail parameters
 (``tail_*``, ``k_tail_*``) are new and only used when the robot has ``tail_yaw`` / ``tail_pitch`` joints.
+Robot v3 (2026-12-14): ``lift_shape`` and the torso lean (``lean_*``); their defaults keep the old behaviour.
 """
 
 from __future__ import annotations
@@ -54,6 +55,18 @@ class GaitParams:
     """Extra outward hip roll of the swing leg at mid-swing [rad] (negative = inward)."""
     swing_x_delay: float = 0.0
     """Fraction of the swing spent lifting before the foot starts moving forward (0 = move from liftoff)."""
+    lift_shape: float = 0.0
+    """0..1 blend of the lift profile: 0 = sin(pi s) (the experiment 1 profile, fastest at lift-off), 1 = (1 - cos(2 pi s)) / 2
+    (zero vertical speed at lift-off and touchdown; lowers the peak knee speed). Robot v3 onward."""
+
+    # -- torso lean with flat soles (robot v3 onward, ``hardware/generator/lean_study.py``; 0 = off) --
+    lean_amp: float = 0.0
+    """Torso roll toward the stance side [rad]. Sole roll = torso roll + hip roll, so both hip rolls follow +lean (legs
+    stay vertical, soles flat) and the legs differ in length by hip_spacing * sin(lean) (the swing-side hip rises)."""
+    lean_lead: float = 0.0
+    """Phase lead of the lean relative to the middle of the opposite leg's swing [cycles]."""
+    lean_shape: float = 1.0
+    """Lean waveform exponent (as ``sway_shape``): < 1 holds the lean longer through single support."""
 
     # -- tail (new in experiment 2) --
     tail_yaw_amp: float = 0.35

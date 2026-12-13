@@ -237,22 +237,25 @@ class BipedWalkEnv(DirectRLEnv):
         """Net contact force on each foot, world frame [N], shape [N, F, 3]."""
         return torch.cat([s.data.net_forces_w.torch[:, :1] for s in self.foot_sensors], dim=1)
 
-    def capture_frame(self, env_id: int = 0):
+    def capture_frame(self, env_id: int = 0, offset: tuple[float, float, float] | None = None,
+                      target_drop: float | None = None):
         """Render robot ``env_id`` from the follow camera; returns an RGB uint8 array (H, W, 3).
 
-        Requires ``cfg.eval_camera = True`` and ``--enable_cameras``.
+        ``offset`` (eye relative to the CoM in the heading frame [m]) and ``target_drop`` override the config values,
+        e.g. for front / side views. Requires ``cfg.eval_camera = True`` and ``--enable_cameras``.
         """
         if self.eval_cam is None:
             raise RuntimeError("capture_frame() needs cfg.eval_camera=True and --enable_cameras")
         h = float(self.target_heading[env_id])
-        ox, oy, oz = self.cfg.follow_cam_offset
+        ox, oy, oz = offset if offset is not None else self.cfg.follow_cam_offset
+        drop = self.cfg.follow_cam_target_drop if target_drop is None else target_drop
         com = self.com_pos[env_id] + self.spawn_origins[env_id]
         eye = torch.tensor([[
             float(com[0]) + ox * math.cos(h) - oy * math.sin(h),
             float(com[1]) + ox * math.sin(h) + oy * math.cos(h),
             float(com[2]) + oz,
         ]], device=self.device)
-        target = torch.tensor([[float(com[0]), float(com[1]), float(com[2]) - self.cfg.follow_cam_target_drop]],
+        target = torch.tensor([[float(com[0]), float(com[1]), float(com[2]) - drop]],
                               device=self.device)
         self.eval_cam.set_world_poses_from_view(eye, target)
         self.sim.render()

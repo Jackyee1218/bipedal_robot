@@ -32,6 +32,8 @@ parser.add_argument("--push", action="store_true", help="Also run the push test 
 parser.add_argument("--push_speed", type=float, default=0.15, help="Horizontal velocity kick [m/s].")
 parser.add_argument("--push_times", type=str, default="5,10,15", help="Kick times [s].")
 parser.add_argument("--seed", type=int, default=42)
+parser.add_argument("--set", nargs="*", default=[], help="Gait parameter overrides name=value.")
+parser.add_argument("--scenario", type=str, default=None, help="Env scenario (simulation/env/scenarios.py), e.g. flat_slow_v1.")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -41,6 +43,8 @@ import torch  # noqa: E402
 from rule_based import RuleBasedBipedController  # noqa: E402
 from rule_based.config import load_cfg  # noqa: E402
 from rule_based.runs import new_run_dir  # noqa: E402
+from simulation.env.scenarios import apply_scenario  # noqa: E402
+from simulation.gait_quality import GaitQualityTracker, aggregate_quality  # noqa: E402
 from simulation.rollout import aggregate, binned, make_push, run_first_episodes, torque_stats  # noqa: E402
 from simulation.env import BipedWalkEnv, BipedWalkEnvCfg  # noqa: E402
 
@@ -52,13 +56,17 @@ def main():
     env_cfg.episode_length_s = args_cli.episode_s
     env_cfg.record_episodes = True
     env_cfg.seed = args_cli.seed
+    if args_cli.scenario:
+        apply_scenario(env_cfg, args_cli.scenario)
     env = BipedWalkEnv(env_cfg)
-    cfg = load_cfg(env.rb, args_cli.params)
+    cfg = load_cfg(env.rb, args_cli.params, args_cli.set)
     ctrl = RuleBasedBipedController(env.rb, env.num_envs, env.device, cfg)
 
     out_dir = new_run_dir(env.rb, args_cli.tag)
     t0 = time.time()
-    ep = run_first_episodes(env, ctrl, torque_every=5)
+    tracker = GaitQualityTracker(env)
+    ep = run_first_episodes(env, ctrl, torque_every=5, frame_cb=tracker.update)
+    ep.update(tracker.summary())
     lo, hi = env_cfg.cmd_vx_range
     flo, fhi = env_cfg.gait_freq_range
     stats = {
@@ -66,6 +74,8 @@ def main():
         "robot": env.rb.ROBOT_NAME,
         "robot_version": env.rb.ROBOT_VERSION,
         "params_file": args_cli.params,
+        "param_overrides": args_cli.set,
+        "scenario": args_cli.scenario,
         "gate": {"criterion": "not fallen, steps >= 10, distance >= 0.8 * steps * step_length_cmd",
                  "required_success_rate": 0.70},
         "env": {"episodes": env.num_envs, "episode_s": args_cli.episode_s, "cmd_vx_range": [lo, hi],
@@ -75,6 +85,7 @@ def main():
         "by_cmd_vx": binned(ep, "cmd_vx", [lo, lo + (hi - lo) / 3, lo + 2 * (hi - lo) / 3, hi]),
         "by_gait_freq": binned(ep, "gait_freq", [flo, flo + (fhi - flo) / 3, flo + 2 * (fhi - flo) / 3, fhi]),
         "torque_Nm": torque_stats(ep, env.rb.ACTION_JOINT_NAMES),
+        "gait_quality": aggregate_quality(ep),
     }
     stats["nominal"]["passes_gate"] = stats["nominal"]["success_rate"] >= 0.70
     torch.save({k: v.cpu() for k, v in ep.items() if k != "torque_samples"}, out_dir / "episodes_nominal.pt")
@@ -90,6 +101,8 @@ def main():
     print(f"[eval] success {n['success_rate']:.3f} fall {n['fall_rate']:.3f} dist {n['mean_distance_m']:.3f} m "
           f"vx {n['mean_vx']:.3f} (cmd {n['mean_cmd_vx']:.3f}) lat {n['mean_max_abs_lateral_m']:.3f} m "
           f"heading {n['mean_max_abs_heading_err_deg']:.1f} deg | gate {'PASS' if n['passes_gate'] else 'FAIL'}")
+    for k, v in stats["gait_quality"].items():
+        print(f"[eval]   {k}: p10 {v['p10']} median {v['median']} p90 {v['p90']}")
     for k, v in stats["by_cmd_vx"].items():
         print(f"[eval]   cmd {k}: success {v['success_rate']} fall {v['fall_rate']} dist {v['mean_distance_m']}")
     if args_cli.push:
