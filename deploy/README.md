@@ -20,6 +20,7 @@
 | [`calibration/`](calibration/README.md) | 實機校正檔（伺服 ID、方向、零點、IMU 軸向）：2026-11-23 實測，`verified: true`；hip roll（偏約 3.3°）與尾巴零點待確認 |
 | [`actuator_bench/`](actuator_bench/README.md) | 單顆馬達測試（步驟 2）：暫存器、步階響應、正弦掃頻（E0–E2）、JOG 分析，和模擬馬達模型比對 |
 | [`field_tests/`](field_tests/README.md) | 整機測試（步驟 5–7）：分階段懸空測試 `hanging_test`（開迴路回放／閉迴路 WALK＋每顆馬達電壓電流表） |
+| [`viewer/`](viewer/README.md) | 實機 session 重播與即時檢視（2026-12-13）：IMU 姿態＋10 個關節套到 3D 模型、目標姿勢、兩腳距離；只需要 Python 標準函式庫與瀏覽器 |
 
 ## 步驟
 
@@ -52,4 +53,5 @@ tools\bin\uv.exe pip install --python .venv_fw\Scripts\python.exe pyserial
 powershell -ExecutionPolicy Bypass -File deploy\field_tests\hanging_test.ps1 all --mode walk --model v2slow
 ```
 
+測試時可以同時開檢視器看 IMU 姿態與關節（`.venv_fw\Scripts\python.exe deploy\viewer\serve.py`，勾「跟隨最新資料」，見 [`viewer/`](viewer/README.md)）。
 測完把 `outputs/robot_v2/deploy/sessions/<時間>/` commit、push（白名單內），desktop 拉下來分析；觀察與結論寫進 `test_log.md`。

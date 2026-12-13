@@ -74,3 +74,5 @@ tools/fw_toolchain.partial/
 !outputs/robot_v*/deploy/firmware_build/*/size.txt
 # real-robot sessions recorded on the laptop (console logs, telemetry CSV, reports)
 !outputs/robot_v*/deploy/sessions/**
+# simulated sessions for the replay viewer (deploy/viewer/golden_to_session.py)
+!outputs/robot_v*/deploy/sim_sessions/**

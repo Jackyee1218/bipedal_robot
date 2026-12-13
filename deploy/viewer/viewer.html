@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biped session viewer</title>
+<style>
+/* Replay of real-robot sessions. Left: 3D view (single or four views) + transport + optional phone video.
+   Right: top-view CoM map, joint table, validation, events. Below: time charts. */
+:root {
+  --bg: #eef0f1; --panel: #f9fafa; --ink: #1d2226; --muted: #5d676e; --line: #cfd5d9;
+  --accent: #2257c9; --print: #d9cfb8; --servo: #33383d; --tpu: #3f7a5a; --rod: #4a4f55; --ghost: #2257c9;
+  --ok: #2f8a4f; --warn: #b8741a; --bad: #c0392b; --grid: #c3cacf; --com: #e0661b;
+  --s1: #2257c9; --s2: #d0612b; --s3: #2f8a4f; --s4: #8a4fb8;
+  --f-body: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #15191c; --panel: #1d2226; --ink: #e4e8ea; --muted: #97a2a9; --line: #333b41;
+  --accent: #7ea6ff; --print: #cbbf9f; --servo: #505861; --tpu: #5aa57c; --rod: #6f767d; --ghost: #7ea6ff;
+  --ok: #5cc27f; --warn: #e0a24e; --bad: #ef6f5f; --grid: #2d353a; --com: #ff8a3d;
+  --s1: #7ea6ff; --s2: #f08a55; --s3: #5cc27f; --s4: #c18ae6; color-scheme: dark } }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 16px; display: grid; gap: 14px }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px }
+h1 { font-size: 22px; margin: 0; font-weight: 700 }
+h2 { font-size: 15px; margin: 0 0 8px; font-weight: 600 }
+.meta { color: var(--muted); font-family: var(--f-mono); font-size: 12px }
+select, button, input[type=number] { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel); color: var(--ink) }
+input[type=number] { width: 76px; font-family: var(--f-mono) }
+button { cursor: pointer } button:hover { border-color: var(--accent) }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--panel) }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 14px; align-items: start }
+@media (max-width: 1040px) { .bench { grid-template-columns: minmax(0, 1fr) } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 12px; min-width: 0 }
+.stack { display: grid; gap: 14px; min-width: 0 }
+.viewbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px }
+#view { position: relative; aspect-ratio: 16 / 10; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; overflow: hidden }
+#view canvas { display: block; width: 100%; height: 100% }
+#view.drop { outline: 3px dashed var(--accent); outline-offset: -8px }
+.hud { position: absolute; left: 10px; top: 10px; font-family: var(--f-mono); font-size: 12px; background: color-mix(in srgb, var(--panel) 88%, transparent); padding: 6px 9px; border-radius: 3px; border: 1px solid var(--line); display: grid; gap: 1px; max-width: calc(50% - 20px) }
+.quad .hud { display: none }
+.qlbl { position: absolute; font-size: 12px; font-weight: 600; color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 1px 6px; border-radius: 3px; pointer-events: none }
+#msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; pointer-events: none }
+.transport { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-top: 10px }
+input[type=range] { width: 100%; accent-color: var(--accent) }
+.time { font-family: var(--f-mono); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; margin-top: 8px }
+.toggles .grp { display: inline-flex; gap: 6px; align-items: center }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px }
+th, td { text-align: right; padding: 3px 5px; border-bottom: 1px solid var(--line); font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap }
+th:first-child, td:first-child { text-align: left; font-family: var(--f-body) }
+th { color: var(--muted); font-weight: 500; font-size: 11.5px }
+.warn { color: var(--warn); font-weight: 600 } .bad { color: var(--bad); font-weight: 600 } .good { color: var(--ok); font-weight: 600 }
+#map { display: block; width: 100%; max-width: 440px; margin: 0 auto; aspect-ratio: 1 / 1; border: 1px solid var(--line); border-radius: 3px; background: var(--panel) }
+.kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 12px; font-size: 12.5px; margin-top: 6px }
+.kv span { font-family: var(--f-mono); font-variant-numeric: tabular-nums }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); gap: 10px }
+.chart { position: relative }
+.chart canvas { display: block; width: 100%; height: 110px; border: 1px solid var(--line); border-radius: 3px; background: var(--panel); cursor: crosshair }
+.chart .lbl { position: absolute; left: 8px; top: 4px; font-size: 12px; color: var(--muted); pointer-events: none }
+.chart .lbl i { display: inline-block; width: 10px; height: 3px; vertical-align: 3px; margin: 0 4px 0 10px }
+.note { color: var(--muted); font-size: 12.5px; margin: 6px 0 0 }
+.events { max-height: 160px; overflow: auto; font-family: var(--f-mono); font-size: 12px; margin: 0; padding-left: 0; list-style: none }
+.events li { cursor: pointer; padding: 1px 0 } .events li:hover { color: var(--accent) }
+.video { display: grid; gap: 6px; margin-top: 10px }
+.video video { width: 100%; max-height: 360px; background: #000; border-radius: 3px }
+.video .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>實機 session 重播</h1>
+    <label>session <select id="sel"><option value="">（載入中）</option></select></label>
+    <button type="button" id="reload">重新整理清單</button>
+    <label><input type="checkbox" id="follow"> 跟隨最新資料（測試進行中）</label>
+    <span class="meta" id="info"></span>
+  </header>
+
+  <section class="bench">
+    <div class="card">
+      <div class="viewbar" id="views" role="group" aria-label="視角"></div>
+      <div id="view" aria-label="機器人 3D 重播，可拖曳旋轉；也可以把 console.log 拖進來">
+        <div id="msg">選一個 session，或把 session 資料夾裡的 console.log 拖進這裡。</div>
+        <div class="hud" id="hud" hidden></div>
+        <div id="qlabels" hidden></div>
+      </div>
+      <div class="transport">
+        <button type="button" id="play" aria-label="播放／暫停">▶</button>
+        <select id="rate" aria-label="播放速度">
+          <option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option><option value="2">2×</option>
+        </select>
+        <input type="range" id="scrub" min="0" max="0" step="1" value="0" aria-label="時間">
+        <span class="time" id="time">0.00 / 0.00 s</span>
+      </div>
+      <div class="toggles">
+        <label><input type="checkbox" id="tgGhost" checked> 目標姿勢（半透明藍）</label>
+        <label><input type="checkbox" id="tgCom" checked> 重心與支撐面</label>
+        <label><input type="checkbox" id="tgYaw" checked> 套用 heading（會漂移）</label>
+        <label><input type="checkbox" id="tgShell"> 外殼半透明</label>
+        <label><input type="checkbox" id="tgCam" checked> 鏡頭跟隨</label>
+      </div>
+      <div class="toggles">
+        <label><input type="checkbox" id="tgMass" checked> 重心用實測電子質量</label>
+        <span class="grp">電池 <input type="number" id="mBat" value="115.8" step="0.1" min="0"> g</span>
+        <span class="grp">板子 <input type="number" id="mBoard" value="50" step="1" min="0"> g</span>
+        <span class="meta" id="massInfo"></span>
+      </div>
+      <p class="note">機身姿態：roll、pitch 來自韌體的重力方向估計（和模型的觀測相同），yaw 來自積分的 heading。
+        實機沒有量機身的位置：畫面把最低的腳底放在地面上，所以懸空測試時的支撐面與重心餘裕沒有意義。</p>
+      <div class="video">
+        <div class="row">
+          <label>手機影片對照 <input type="file" id="vfile" accept="video/*"></label>
+          <span class="grp" id="vctl" hidden>偏移 <input type="number" id="voff" value="0" step="0.05"> s
+            <button type="button" id="valign" title="先把影片暫停在一個看得出來的瞬間（例如起步），再把時間軸移到同一個瞬間，按這個鈕">對齊目前畫面</button></span>
+        </div>
+        <video id="vid" muted playsinline hidden></video>
+      </div>
+    </div>
+
+    <div class="stack">
+      <div class="card">
+        <h2>重心圖（俯視，機身朝上）</h2>
+        <canvas id="map" aria-label="俯視圖：兩腳掌、支撐面、重心投影與軌跡"></canvas>
+        <div class="kv" id="kv"></div>
+        <p class="note">座標原點是兩個 hip roll 軸的中點，前方朝上；格線 50 mm。軌跡是最近 1.5 秒相對於機身的位置。</p>
+      </div>
+      <div class="card" id="valCard" hidden>
+        <h2>驗證：檢視器 vs 模擬真值</h2>
+        <table id="valTbl"></table>
+        <p class="note">這個 session 有模擬器的真值（GT 行）。上表是檢視器只用 T 行（和實機相同的資料）算出來的結果和真值的差。</p>
+      </div>
+      <div class="card">
+        <h2>關節（度）</h2>
+        <table id="jt"></table>
+        <p class="note">誤差 = 實際 − 目標；橘 ≥ 5°、紅 ≥ 10°。電壓橘 &lt; 7.0 V、紅 &lt; 6.5 V（韌體停機門檻）。</p>
+      </div>
+      <div class="card">
+        <h2>指令與事件</h2>
+        <ul class="events" id="events"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="card charts" id="charts"></section>
+</div>
+
+<!--INLINE-->
+
+<script>
+(async function () {
+  const $ = (s) => document.querySelector(s);
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const DEG = 180 / Math.PI;
+  const msg = (t) => { const m = $("#msg"); m.hidden = !t; m.textContent = t || ""; };
+  if (typeof THREE === "undefined" || !THREE.STLLoader || !THREE.OrbitControls) { msg("three.js 沒有載入。"); return; }
+  const R = window.__ROBOT__, PACKED = window.__MESHES__ || {};
+  // firmware joint order (deploy/host/robot_cli.py JOINTS) == URDF joint names
+  const JOINTS = ["left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle_pitch", "right_hip_roll", "right_hip_pitch",
+                  "right_knee", "right_ankle_pitch", "tail_yaw", "tail_pitch"];
+  const SHORT = ["L hip roll", "L hip pitch", "L knee", "L ankle", "R hip roll", "R hip pitch", "R knee", "R ankle", "tail yaw", "tail pitch"];
+  const STATES = ["OFF", "INIT", "STAND", "WALK", "FAULT"];
+
+  // ================================================================ parsing (console.log lines "<epoch> <board line>")
+  // T: robot_cli.py HEADER. PLT: t_ms frame + 6 per joint (q target volt temp load current).
+  // GT (simulation only, record_sim_session.py): roll pitch yaw base_xyz lf_xyz rf_xyz com_xyz (base frame, m) contact_l contact_r
+  const S = { frames: [], events: [], info: [], tail: "", seg: null, t0: null, hasGT: false };
+  function resetData() { Object.assign(S, { frames: [], events: [], info: [], tail: "", seg: null, t0: null, hasGT: false }); D.length = 0; }
+  function feed(text) {
+    const lines = (S.tail + text).split("\n");
+    S.tail = lines.pop();
+    for (const raw of lines) parseLine(raw.replace(/\r$/, ""));
+  }
+  function timeOf(kind, epoch, ms) {
+    // board milliseconds are smooth, host epochs jitter with USB buffering: one offset per run of the same kind
+    if (S.t0 === null) S.t0 = epoch;
+    const s = S.seg;
+    if (!s || s.kind !== kind || ms < s.last - 1 || Math.abs((epoch - S.t0) - (ms / 1000 + s.off)) > 1.0)
+      S.seg = { kind, off: (epoch - S.t0) - ms / 1000, last: ms };
+    S.seg.last = ms;
+    return ms / 1000 + S.seg.off;
+  }
+  function parseLine(line) {
+    const sp = line.indexOf(" ");
+    if (sp < 0) return;
+    const epoch = parseFloat(line.slice(0, sp));
+    if (!isFinite(epoch)) return;
+    const body = line.slice(sp + 1);
+    if (body.startsWith("T ")) {
+      const v = body.split(" ").slice(1).map(Number);
+      if (v.length < 33) return;
+      const f = { kind: "T", t: timeOf("T", epoch, v[0]), st: v[1], w: v.slice(5, 8), g: v.slice(8, 11), h: v[11], ph: v[12],
+                  q: v.slice(13, 23), tg: v.slice(23, 33), vmin: v[43], tmax: v[44] };
+      if (v.length >= 85) { f.volt = v.slice(65, 75).map(x => x / 10); f.temp = v.slice(75, 85); f.cur = v.slice(55, 65); }
+      S.frames.push(f);
+    } else if (body.startsWith("GT ")) {
+      const v = body.split(" ").slice(1).map(Number), f = S.frames[S.frames.length - 1];
+      if (f && v.length >= 15) { f.gt = v; S.hasGT = true; }
+    } else if (body.startsWith("PLT ")) {
+      const v = body.split(" ").slice(1).map(Number);
+      if (v.length < 2 + 60) return;
+      const q = [], tg = [], volt = [], temp = [], cur = [];
+      for (let j = 0; j < 10; j++) { const b = 2 + 6 * j; q.push(v[b]); tg.push(v[b + 1]); volt.push(v[b + 2] / 10); temp.push(v[b + 3]); cur.push(v[b + 5]); }
+      S.frames.push({ kind: "P", t: timeOf("P", epoch, v[0]), st: -1, w: null, g: null, h: 0, ph: NaN, q, tg, volt, temp, cur,
+                      vmin: Math.min(...volt), tmax: Math.max(...temp) });
+    } else if (body.startsWith(">> ")) {
+      S.events.push({ t: S.t0 === null ? 0 : epoch - S.t0, text: body.slice(3) });
+    } else if (/^(MODEL|STATUS|FAULT|ERR|WARN|STOP|ALIGN|INIT|PL |OK)/.test(body)) {
+      S.events.push({ t: S.t0 === null ? 0 : epoch - S.t0, text: body.slice(0, 160), board: true });
+      if (body.startsWith("MODEL ")) S.info.push(body);
+    }
+    if (S.t0 === null && body.length) S.t0 = epoch;
+  }
+
+  // ================================================================ scene
+  const view = $("#view");
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  view.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const cam = new THREE.PerspectiveCamera(32, 16 / 10, 5, 8000);
+  cam.up.set(0, 0, 1);
+  const controls = new THREE.OrbitControls(cam, renderer.domElement);
+  controls.target.set(-50, 0, 120); controls.enableDamping = true;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9296, 0.8));
+  const d1 = new THREE.DirectionalLight(0xffffff, 0.7); d1.position.set(300, -300, 700); scene.add(d1);
+  const d2 = new THREE.DirectionalLight(0xffffff, 0.25); d2.position.set(-400, 300, 200); scene.add(d2);
+  const mats = {};
+  let grid;
+  function makeMats() {
+    const mk = (tok, extra) => new THREE.MeshStandardMaterial(Object.assign({ color: new THREE.Color(css(tok)), roughness: 0.75, metalness: 0.05 }, extra || {}));
+    mats.print = mk("--print"); mats.servo = mk("--servo", { roughness: 0.5 }); mats.tpu = mk("--tpu"); mats.rod = mk("--rod", { roughness: 0.4 });
+    mats.ghost = new THREE.MeshBasicMaterial({ color: new THREE.Color(css("--ghost")), transparent: true, opacity: 0.18, depthWrite: false });
+    mats.hit = new THREE.MeshStandardMaterial({ color: new THREE.Color(css("--bad")), roughness: 0.6 });
+    mats.com = new THREE.MeshBasicMaterial({ color: new THREE.Color(css("--com")), depthTest: false });
+    scene.background = new THREE.Color(css("--panel"));
+    if (grid) scene.remove(grid);
+    grid = new THREE.GridHelper(2000, 40, new THREE.Color(css("--grid")), new THREE.Color(css("--grid")));
+    grid.rotation.x = Math.PI / 2; grid.position.z = -0.4; scene.add(grid);
+  }
+  makeMats();
+
+  const O = {}; for (const [k, v] of Object.entries(R.links)) O[k] = new THREE.Vector3(...v.origin);
+  const loader = new THREE.STLLoader();
+  const b64 = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+  const GEO = {};
+  for (const m of R.meshes) if (PACKED[m.file]) { const g = loader.parse(b64(PACKED[m.file])); g.computeVertexNormals(); GEO[m.file] = g; }
+
+  function buildRobot(ghost) {
+    const root = new THREE.Group(); scene.add(root);
+    const L = { base: new THREE.Group() }; L.base.position.copy(O.base); root.add(L.base);
+    const J = {};
+    for (const j of R.joints) {
+      const g = new THREE.Group(); g.position.copy(O[j.child]).sub(O[j.parent]);
+      L[j.parent].add(g); L[j.child] = g; J[j.name] = { g, axis: new THREE.Vector3(...j.axis) };
+    }
+    const meshes = [];
+    for (const m of R.meshes) if (GEO[m.file]) {
+      const mesh = new THREE.Mesh(GEO[m.file], ghost ? mats.ghost : (mats[m.kind] || mats.print));
+      mesh.userData = { kind: m.kind, link: m.link }; L[m.link].add(mesh); meshes.push(mesh);
+    }
+    return { root, L, J, meshes };
+  }
+  const real = buildRobot(false), ghost = buildRobot(true);
+  if (!Object.keys(GEO).length) msg("找不到零件模型（hardware/robot_v2/viewer.html）。");
+
+  // CoM marker: ball, plumb line, ground ring; support polygon
+  const comBall = new THREE.Mesh(new THREE.SphereGeometry(7, 20, 14), mats.com); comBall.renderOrder = 10; scene.add(comBall);
+  const comRing = new THREE.Mesh(new THREE.RingGeometry(7, 11, 32), mats.com); scene.add(comRing);
+  const plumbGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  const plumb = new THREE.Line(plumbGeo, new THREE.LineDashedMaterial({ color: new THREE.Color(css("--com")), dashSize: 6, gapSize: 4 })); scene.add(plumb);
+  const supGeo = new THREE.BufferGeometry();
+  const sup = new THREE.LineLoop(supGeo, new THREE.LineBasicMaterial({ color: new THREE.Color(css("--ok")) })); sup.frustumCulled = false; scene.add(sup);
+
+  // foot geometry (foot link frame, mm): the URDF collision box of the sole plate, 90 x 55 x 5 mm, bottom at -ankle_height
+  const FL = R.foot.length / 2, FW = R.foot.width / 2, AH = R.foot.ankle_height, TH = 5.0, CONTACT_MM = 2.0;
+  const ZC = -AH + TH / 2;
+  const footPts = [];  // surface samples: all 12 edges every 2.5 mm, top and bottom faces every 5 mm
+  {
+    const lin = (a, b, st) => { const n = Math.max(1, Math.round((b - a) / st)), o = []; for (let i = 0; i <= n; i++) o.push(a + (b - a) * i / n); return o; };
+    for (const z of [-AH, -AH + TH]) {
+      for (const x of lin(-FL, FL, 2.5)) for (const y of [-FW, FW]) footPts.push(new THREE.Vector3(x, y, z));
+      for (const y of lin(-FW, FW, 2.5)) for (const x of [-FL, FL]) footPts.push(new THREE.Vector3(x, y, z));
+      for (const x of lin(-FL, FL, 5)) for (const y of lin(-FW, FW, 5)) footPts.push(new THREE.Vector3(x, y, z));
+    }
+    for (const x of [-FL, FL]) for (const y of [-FW, FW]) for (const z of lin(-AH, -AH + TH, 1.25)) footPts.push(new THREE.Vector3(x, y, z));
+  }
+  function boxDist(p) {  // signed distance from a point (foot frame) to the sole box; negative inside
+    const dx = Math.abs(p.x) - FL, dy = Math.abs(p.y) - FW, dz = Math.abs(p.z - ZC) - TH / 2;
+    const out = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
+    return out > 0 ? out : Math.max(dx, dy, dz);
+  }
+  const corners = [[-FL, -FW], [FL, -FW], [FL, FW], [-FL, FW]].map(([x, y]) => new THREE.Vector3(x, y, -AH));
+  const soleCenter = new THREE.Vector3(0, 0, -AH);
+
+  // masses: link masses of the model (include the placeholder electronics) + optional measured electronics
+  const E = R.electronics || {};
+  function extraMasses() {
+    if (!$("#tgMass").checked) return [];
+    const out = [];
+    for (const [key, id] of [["battery", "#mBat"], ["board", "#mBoard"]]) {
+      const e = E[key]; if (!e) continue;
+      const dm = (+$(id).value || 0) - e.mass;
+      if (dm) out.push({ m: dm, p: new THREE.Vector3(...e.center).sub(O.base) });  // base-link frame
+    }
+    return out;
+  }
+  function updateMassInfo() {
+    const ex = extraMasses().reduce((s, e) => s + e.m, 0);
+    $("#massInfo").textContent = `模型 ${R.total_mass_g.toFixed(0)} g（電池 ${E.battery ? E.battery.mass : "?"}、板子 ${E.board ? E.board.mass : "?"} g 佔位）→ 重心計算用 ${(R.total_mass_g + ex).toFixed(0)} g`;
+  }
+
+  // ================================================================ kinematics per frame
+  const qBase = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, "ZYX");
+  const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), inv = new THREE.Matrix4();
+  function attitude(f) {
+    // gravity in the body frame g_b = R^T (0,0,-1) = (sin p, -cos p sin r, -cos p cos r) for R = Rz(yaw) Ry(pitch) Rx(roll)
+    if (!f.g) return { roll: 0, pitch: 0 };
+    const [gx, gy, gz] = f.g, n = Math.hypot(gx, gy, gz) || 1;
+    return { roll: Math.atan2(-gy, -gz), pitch: Math.asin(Math.max(-1, Math.min(1, gx / n))) };
+  }
+  function applyPose(rb, f, q, yaw) {
+    const a = attitude(f);
+    eul.set(a.roll, a.pitch, yaw, "ZYX"); qBase.setFromEuler(eul);
+    rb.L.base.quaternion.copy(qBase);
+    for (let j = 0; j < 10; j++) rb.J[JOINTS[j]].g.quaternion.setFromAxisAngle(rb.J[JOINTS[j]].axis, q[j]);
+    rb.root.position.set(0, 0, 0); rb.root.updateMatrixWorld(true);
+    let minZ = Infinity;
+    for (const foot of ["left_foot", "right_foot"]) for (const c of corners) { tmp.copy(c); rb.L[foot].localToWorld(tmp); minZ = Math.min(minZ, tmp.z); }
+    rb.root.position.z = -minZ; rb.root.updateMatrixWorld(true);
+    return a;
+  }
+  const mA = new THREE.Matrix4();
+  function footGap(rb) {
+    // 3D distance between the two sole boxes (surface samples of each box against the other box, both ways);
+    // <= 0.5 mm counts as touching. Also: do the footprints overlap seen from above (one sole over the other)?
+    let best = Infinity;
+    for (const [a, b] of [["left_foot", "right_foot"], ["right_foot", "left_foot"]]) {
+      mA.copy(rb.L[a].matrixWorld).invert().multiply(rb.L[b].matrixWorld);
+      for (const p0 of footPts) { const d = boxDist(tmp.copy(p0).applyMatrix4(mA)); if (d < best) best = d; }
+    }
+    return { gap: Math.max(0, best), overlap: best <= 0.5, stacked: polysOverlap(feetPoly(rb, "left_foot"), feetPoly(rb, "right_foot")) };
+  }
+  function feetPoly(rb, foot) { return corners.map(c => { tmp.copy(c); rb.L[foot].localToWorld(tmp); return [tmp.x, tmp.y]; }); }
+  function polysOverlap(A, B) {  // convex polygons, separating axis test in the ground plane, 1 mm tolerance
+    for (const P of [A, B]) for (let i = 0; i < P.length; i++) {
+      const [x1, y1] = P[i], [x2, y2] = P[(i + 1) % P.length], nx = y2 - y1, ny = x1 - x2, n = Math.hypot(nx, ny) || 1;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const [x, y] of A) { const v = (x * nx + y * ny) / n; a0 = Math.min(a0, v); a1 = Math.max(a1, v); }
+      for (const [x, y] of B) { const v = (x * nx + y * ny) / n; b0 = Math.min(b0, v); b1 = Math.max(b1, v); }
+      if (a1 < b0 + 1 || b1 < a0 + 1) return false;
+    }
+    return true;
+  }
+  function comWorld(rb, extras) {
+    const c = new THREE.Vector3(); let m = 0;
+    for (const [k, v] of Object.entries(R.links)) { tmp.set(...v.com); rb.L[k].localToWorld(tmp); c.addScaledVector(tmp, v.mass_g); m += v.mass_g; }
+    for (const e of extras) { tmp.copy(e.p); rb.L.base.localToWorld(tmp); c.addScaledVector(tmp, e.m); m += e.m; }
+    return c.divideScalar(m);
+  }
+  function hull(P) {
+    if (P.length < 3) return P.slice();
+    P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 1e-9) lo.pop(); lo.push(p); }
+    for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 1e-9) up.pop(); up.push(p); }
+    up.pop(); lo.pop(); return lo.concat(up);
+  }
+  function margin(pt, poly) {
+    // signed distance to the support polygon edge: + inside; a point or line support (edge contact) counts as outside
+    if (!poly.length) return NaN;
+    if (poly.length === 1) return -Math.hypot(pt[0] - poly[0][0], pt[1] - poly[0][1]);
+    if (poly.length === 2) {
+      const [a, b] = poly, dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return -Math.hypot(pt[0] - a[0] - t * dx, pt[1] - a[1] - t * dy);
+    }
+    let d = Infinity, ins = false;
+    for (let i = 0, k = poly.length - 1; i < poly.length; k = i++) {
+      const [xi, yi] = poly[i], [xk, yk] = poly[k];
+      if ((yi > pt[1]) !== (yk > pt[1]) && pt[0] < (xk - xi) * (pt[1] - yi) / (yk - yi) + xi) ins = !ins;
+      const dx = xk - xi, dy = yk - yi, t = Math.max(0, Math.min(1, ((pt[0] - xi) * dx + (pt[1] - yi) * dy) / (dx * dx + dy * dy || 1)));
+      d = Math.min(d, Math.hypot(pt[0] - xi - t * dx, pt[1] - yi - t * dy));
+    }
+    return ins ? d : -d;
+  }
+  // everything below in the heading frame (yaw removed): origin under the hip midpoint, +x forward, +y left, mm
+  function feetInfo(rb) {
+    const out = { feet: [], pts: [] };
+    for (const foot of ["left_foot", "right_foot"]) {
+      const cs = corners.map(c => { tmp.copy(c); rb.L[foot].localToWorld(tmp); return [tmp.x, tmp.y, tmp.z]; });
+      tmp.copy(soleCenter); rb.L[foot].localToWorld(tmp);
+      const lift = Math.min(...cs.map(c => c[2]));
+      out.feet.push({ c: [tmp.x, tmp.y], lift, contact: lift < CONTACT_MM, cs });
+      for (const c of cs) if (c[2] < CONTACT_MM) out.pts.push([c[0], c[1]]);
+    }
+    out.poly = hull(out.pts);
+    return out;
+  }
+
+  const D = [];
+  function derive(from) {
+    const extras = extraMasses();
+    for (let i = from; i < S.frames.length; i++) {
+      const f = S.frames[i];
+      const a = applyPose(real, f, f.q, 0);
+      const fg = footGap(real), fi = feetInfo(real);
+      const com = comWorld(real, extras);
+      let emax = 0, ej = 0;
+      for (let j = 0; j < 10; j++) { const e = Math.abs(f.q[j] - f.tg[j]); if (e > emax) { emax = e; ej = j; } }
+      const d = { roll: a.roll * DEG, pitch: a.pitch * DEG, gap: fg.gap, overlap: fg.overlap, stacked: fg.stacked, emax: emax * DEG, ej,
+                  wx: f.w ? f.w[0] * DEG : NaN, wy: f.w ? f.w[1] * DEG : NaN, wz: f.w ? f.w[2] * DEG : NaN, vmin: f.vmin,
+                  lx: fi.feet[0].c[0], ly: fi.feet[0].c[1], rx: fi.feet[1].c[0], ry: fi.feet[1].c[1],
+                  lz: fi.feet[0].lift, rz: fi.feet[1].lift, lc: fi.feet[0].contact, rc: fi.feet[1].contact,
+                  feet: fi.feet.map(ft => ft.cs.map(c => [c[0], c[1]])), poly: fi.poly,
+                  cx: com.x, cy: com.y, cz: com.z, margin: margin([com.x, com.y], fi.poly), width: fi.feet[0].c[1] - fi.feet[1].c[1] };
+      d.stackedN = d.stacked ? 1 : 0;
+      if (f.gt) Object.assign(d, validate(f));
+      D[i] = d;
+    }
+  }
+  // ---- validation against simulator ground truth (only for record_sim_session.py sessions)
+  function validate(f) {
+    // pose already applied with yaw 0 (base frame axes = heading frame rotated by roll/pitch)
+    const g = f.gt, a = attitude(f);
+    const r = { vRoll: (a.roll - g[0]) * DEG, vPitch: (a.pitch - g[1]) * DEG };
+    inv.copy(real.L.base.matrixWorld).invert();
+    const fp = ["left_foot", "right_foot"].map(k => real.L[k].getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
+    r.vLF = fp[0].distanceTo(tmp2.set(g[6], g[7], g[8]).multiplyScalar(1000));
+    r.vRF = fp[1].distanceTo(tmp2.set(g[9], g[10], g[11]).multiplyScalar(1000));
+    const cm = comWorld(real, []).applyMatrix4(inv);  // model masses only: the simulator uses the same URDF
+    r.vCom = cm.distanceTo(tmp2.set(g[12], g[13], g[14]).multiplyScalar(1000));
+    const bz = real.L.base.getWorldPosition(new THREE.Vector3()).z;
+    r.vZ = bz - g[5] * 1000;  // body height from "lowest sole on the ground" vs the simulator
+    r.gtContact = g.length >= 17 ? (g[15] > 0.5 || g[16] > 0.5) : true;
+    return r;
+  }
+
+  // ================================================================ joint table, events
+  $("#jt").innerHTML = "<tr><th>關節</th><th>實際</th><th>目標</th><th>誤差</th><th>V</th><th>°C</th></tr>" +
+    JOINTS.map((j, i) => `<tr><td>${SHORT[i]}</td><td id="jq${i}"></td><td id="jg${i}"></td><td id="je${i}"></td><td id="jv${i}"></td><td id="jc${i}"></td></tr>`).join("");
+  const cell = (id, txt, cls) => { const c = document.getElementById(id); c.textContent = txt; c.className = cls || ""; };
+  function renderEvents() {
+    $("#events").innerHTML = S.events.map((e, i) => `<li data-i="${i}">${e.t.toFixed(2)} s　${e.board ? "" : "&gt;&gt; "}${e.text.replace(/</g, "&lt;")}</li>`).join("");
+  }
+  $("#events").addEventListener("click", (e) => { const li = e.target.closest("li"); if (li) seek(indexAt(S.events[+li.dataset.i].t)); });
+  function renderValidation() {
+    $("#valCard").hidden = !S.hasGT;
+    if (!S.hasGT) return;
+    const rows = [["roll", "vRoll", "°", 1], ["pitch", "vPitch", "°", 1], ["左腳踝位置", "vLF", "mm", 2], ["右腳踝位置", "vRF", "mm", 2],
+                  ["整機重心", "vCom", "mm", 2], ["機身高度（著地時）", "vZ", "mm", 5]];
+    const stat = (k, onlyContact) => {
+      const v = []; for (const d of D) if (d && isFinite(d[k]) && (!onlyContact || d.gtContact)) v.push(Math.abs(d[k]));
+      v.sort((a, b) => a - b);
+      return v.length ? { mean: v.reduce((s, x) => s + x, 0) / v.length, p95: v[Math.floor(0.95 * (v.length - 1))], max: v[v.length - 1], n: v.length } : null;
+    };
+    $("#valTbl").innerHTML = "<tr><th>項目</th><th>平均</th><th>p95</th><th>最大</th><th>判定</th></tr>" + rows.map(([t, k, u, tol]) => {
+      const s = stat(k, k === "vZ"); if (!s) return "";
+      const ok = s.p95 <= tol;
+      return `<tr><td>${t}</td><td>${s.mean.toFixed(2)} ${u}</td><td>${s.p95.toFixed(2)}</td><td>${s.max.toFixed(2)}</td><td class="${ok ? "good" : "warn"}">${ok ? "✓" : "超過"} ${tol}</td></tr>`;
+    }).join("");
+  }
+
+  // ================================================================ charts
+  const CHARTS = [
+    { title: "機身姿態（°）", series: [["roll", "--s1", "roll"], ["pitch", "--s2", "pitch"]] },
+    { title: "兩腳掌最短距離（mm，3D，0 = 接觸）", series: [["gap", "--s3", "距離"], ["stackedN", "--s2", "俯視重疊（1 = 是）"]], floor: 0, mark: 2 },
+    { title: "重心距支撐面邊緣（mm，負 = 在外面）", series: [["margin", "--s2", "餘裕"]], mark: 0 },
+    { title: "腳掌前後位置（mm，相對髖中點）", series: [["lx", "--s1", "左"], ["rx", "--s2", "右"]] },
+    { title: "腳掌抬高（mm）", series: [["lz", "--s1", "左"], ["rz", "--s2", "右"]], floor: 0 },
+    { title: "腳掌左右位置（mm，+ = 左）", series: [["ly", "--s1", "左"], ["ry", "--s2", "右"], ["cy", "--s4", "重心"]] },
+    { title: "最大追隨誤差（°）", series: [["emax", "--s2", "10 顆中最大"]], floor: 0 },
+    { title: "陀螺儀（°/s）", series: [["wx", "--s1", "x"], ["wy", "--s2", "y"], ["wz", "--s4", "z"]] },
+    { title: "最低伺服電壓（V）", series: [["vmin", "--s4", "v_min"]], mark: 6.5 },
+    { title: "驗證誤差（模擬真值）", series: [["vLF", "--s1", "左腳 mm"], ["vRF", "--s2", "右腳 mm"], ["vCom", "--s4", "重心 mm"]], floor: 0, gt: true },
+  ];
+  $("#charts").innerHTML = CHARTS.map((c, k) => `<div class="chart" id="ch${k}"><canvas id="cv${k}"></canvas><div class="lbl">${c.title}` +
+    c.series.map(s => `<i style="background:var(${s[1]})"></i>${s[2]}`).join("") + "</div></div>").join("");
+  function drawCharts() {
+    const n = S.frames.length;
+    CHARTS.forEach((c, k) => {
+      document.getElementById("ch" + k).hidden = !!c.gt && !S.hasGT;
+      const cv = document.getElementById("cv" + k), w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+      if (!w) return;
+      if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+      const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+      if (n < 2) return;
+      const T0 = S.frames[0].t, T1 = Math.max(S.frames[n - 1].t, T0 + 0.1);
+      let lo = Infinity, hi = -Infinity;
+      for (const s of c.series) for (let i = 0; i < n; i++) { const v = D[i] && D[i][s[0]]; if (isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+      if (!isFinite(lo)) return;
+      if (c.floor !== undefined) lo = Math.min(lo, c.floor);
+      if (c.mark !== undefined) { lo = Math.min(lo, c.mark); hi = Math.max(hi, c.mark); }
+      if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+      const pad = 22, X = (t) => (t - T0) / (T1 - T0) * w, Y = (v) => h - 4 - (v - lo) / (hi - lo) * (h - pad - 4);
+      g.font = "11px " + css("--f-mono"); g.fillStyle = css("--muted");
+      const dp = hi - lo < 0.5 ? 3 : 1; g.fillText(hi.toFixed(dp), w - 52, pad - 4); g.fillText(lo.toFixed(dp), w - 52, h - 6);
+      if (c.mark !== undefined) { g.strokeStyle = css("--bad"); g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, Y(c.mark)); g.lineTo(w, Y(c.mark)); g.stroke(); g.setLineDash([]); }
+      for (const s of c.series) {
+        g.strokeStyle = css(s[1]); g.lineWidth = 1.5; g.beginPath(); let pen = false;
+        for (let i = 0; i < n; i++) { const v = D[i] && D[i][s[0]]; if (!isFinite(v)) { pen = false; continue; } const x = X(S.frames[i].t), y = Y(v); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; }
+        g.stroke();
+      }
+      const x = X(S.frames[cur].t); g.strokeStyle = css("--ink"); g.lineWidth = 1; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+      cv.onclick = (e) => { const r = cv.getBoundingClientRect(); seek(indexAt(T0 + (e.clientX - r.left) / r.width * (T1 - T0))); };
+    });
+  }
+
+  // ================================================================ top-view CoM map
+  function drawMap() {
+    const cv = $("#map"), w = cv.clientWidth, h = cv.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+    if (!w) return;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    const d = D[cur]; if (!d) return;
+    const HALF = 140, s = Math.min(w, h) / (2 * HALF);
+    // screen: up = +x (forward), right = -y (robot's right), centre = hip midpoint shifted 25 mm back
+    const P = (x, y) => [w / 2 - y * s, h / 2 - (x + 25) * s];
+    g.strokeStyle = css("--grid"); g.lineWidth = 1;
+    for (let v = -150; v <= 150; v += 50) {
+      let [a, b] = P(v, HALF), [c, e] = P(v, -HALF); g.beginPath(); g.moveTo(a, b); g.lineTo(c, e); g.stroke();
+      [a, b] = P(HALF, v); [c, e] = P(-HALF - 50, v); g.beginPath(); g.moveTo(a, b); g.lineTo(c, e); g.stroke();
+    }
+    g.fillStyle = css("--muted"); g.font = "11px " + css("--f-body");
+    g.fillText("前", w / 2 - 6, 14); g.fillText("左", 6, h / 2); g.fillText("右", w - 18, h / 2);
+    const poly = (pts, stroke, fill, dash) => {
+      if (pts.length < 2) return; g.beginPath(); pts.forEach((p, i) => { const [x, y] = P(p[0], p[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath();
+      if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.setLineDash(dash || []); g.strokeStyle = stroke; g.lineWidth = 1.5; g.stroke(); g.setLineDash([]); }
+    };
+    const okCol = css(d.margin >= 10 ? "--ok" : d.margin >= 0 ? "--warn" : "--bad");
+    d.feet.forEach((ft, k) => {
+      const contact = k ? d.rc : d.lc, hit = d.overlap || d.gap < 2 || d.stacked;
+      poly(ft, css(hit ? "--bad" : k ? "--s2" : "--s1"), contact ? `color-mix(in srgb, ${css(k ? "--s2" : "--s1")} 22%, transparent)` : null, contact ? null : [4, 3]);
+    });
+    if (d.poly.length >= 3) poly(d.poly, okCol, null);
+    // trails (last 1.5 s)
+    const tNow = S.frames[cur].t;
+    const trail = (kx, ky, col) => {
+      g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath(); let pen = false;
+      for (let i = cur; i >= 0 && tNow - S.frames[i].t <= 1.5; i--) { const q = D[i]; if (!q) break; const [x, y] = P(q[kx], q[ky]); pen ? g.lineTo(x, y) : g.moveTo(x, y); pen = true; }
+      g.stroke();
+    };
+    trail("lx", "ly", css("--s1")); trail("rx", "ry", css("--s2")); trail("cx", "cy", css("--com"));
+    const [cx, cy] = P(d.cx, d.cy); g.fillStyle = css("--com"); g.beginPath(); g.arc(cx, cy, 5, 0, 2 * Math.PI); g.fill();
+    const [hx, hy] = P(0, 0); g.strokeStyle = css("--ink"); g.beginPath(); g.moveTo(hx - 6, hy); g.lineTo(hx + 6, hy); g.moveTo(hx, hy - 6); g.lineTo(hx, hy + 6); g.stroke();
+    const f = (v, u) => isFinite(v) ? v.toFixed(1) + " " + u : "—";
+    $("#kv").innerHTML = [
+      ["重心（前後、左右）", `<span>${f(d.cx, "")} / ${f(d.cy, "mm")}</span>`],
+      ["重心高", `<span>${f(d.cz, "mm")}</span>`],
+      ["距支撐面邊緣", `<span class="${d.margin >= 10 ? "good" : d.margin >= 0 ? "warn" : "bad"}">${isFinite(d.margin) ? f(d.margin, "mm") : "沒有支撐面"}</span>`],
+      ["著地", `<span>${d.lc ? "左" : ""}${d.lc && d.rc ? "＋" : ""}${d.rc ? "右" : ""}${!d.lc && !d.rc ? "—" : ""}</span>`],
+      ["步寬（兩腳中心）", `<span>${f(d.width, "mm")}</span>`],
+      ["兩腳掌最短距離", `<span class="${d.overlap || d.gap < 2 ? "bad" : d.gap < 5 ? "warn" : ""}">${d.overlap ? "接觸" : f(d.gap, "mm")}</span>`],
+      ["俯視重疊（疊在對方腳上）", `<span class="${d.stacked ? "bad" : ""}">${d.stacked ? "是" : "否"}</span>`],
+    ].map(([k, v]) => `<div>${k}</div>${v}`).join("");
+  }
+
+  // ================================================================ views (single orbit view or four views)
+  const VIEWS = { "斜前": [1, -1.15, 0.65], "正前": [1, 0, 0.12], "正後": [-1, 0, 0.12], "左側": [0, 1, 0.12], "右側": [0, -1, 0.12], "上方": [0.001, 0, 1] };
+  let quad = false;
+  $("#views").innerHTML = Object.keys(VIEWS).map(k => `<button type="button" data-v="${k}" aria-pressed="false">${k}</button>`).join("") +
+    `<button type="button" data-v="quad" aria-pressed="false">四分割（前／左／上／自由）</button>`;
+  function setView(k) {
+    if (k === "quad") { quad = !quad; } else {
+      quad = false;
+      const dir = new THREE.Vector3(...VIEWS[k]).normalize();
+      cam.position.copy(controls.target).addScaledVector(dir, 900); controls.update();
+    }
+    document.querySelectorAll("#views button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.v === "quad" ? quad : (!quad && b.dataset.v === k)) ? "true" : "false"));
+    view.classList.toggle("quad", quad); $("#qlabels").hidden = !quad; resize();
+  }
+  $("#views").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
+  const ortho = {
+    front: { cam: new THREE.OrthographicCamera(), dir: [1, 0, 0], half: 190, label: "正前方（看機器人正面）" },
+    left: { cam: new THREE.OrthographicCamera(), dir: [0, 1, 0], half: 230, label: "左側（前方朝左）" },
+    top: { cam: new THREE.OrthographicCamera(), dir: [0, 0, 1], half: 260, label: "上方（前方朝上）" },
+  };
+  ortho.top.cam.up.set(1, 0, 0); ortho.front.cam.up.set(0, 0, 1); ortho.left.cam.up.set(0, 0, 1);
+  $("#qlabels").innerHTML = `<span class="qlbl" style="left:8px;top:6px">自由視角（可拖曳）</span>` +
+    `<span class="qlbl" style="left:calc(50% + 8px);top:6px">${ortho.front.label}</span>` +
+    `<span class="qlbl" style="left:8px;top:calc(50% + 6px)">${ortho.left.label}</span>` +
+    `<span class="qlbl" style="left:calc(50% + 8px);top:calc(50% + 6px)">${ortho.top.label}</span>`;
+  const focus = new THREE.Vector3(-40, 0, 120);
+  function renderViews() {
+    const W = view.clientWidth, H = view.clientHeight;
+    if (!quad) { renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.render(scene, cam); return; }
+    const w = W / 2, h = H / 2;
+    renderer.setScissorTest(true);
+    const draw = (c, x, y) => { renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.render(scene, c); };
+    cam.aspect = w / h; cam.updateProjectionMatrix();
+    draw(cam, 0, h);
+    const place = (o, x, y) => {
+      const c = o.cam, a = w / h; c.left = -o.half * a; c.right = o.half * a; c.top = o.half; c.bottom = -o.half; c.near = 1; c.far = 5000;
+      c.position.copy(focus).addScaledVector(tmp2.set(...o.dir), 1500); c.lookAt(focus); c.updateProjectionMatrix(); draw(c, x, y);
+    };
+    place(ortho.front, w, h); place(ortho.left, 0, 0); place(ortho.top, w, 0);
+  }
+
+  // ================================================================ playback
+  let cur = 0, playing = false, lastNow = 0, playT = 0, dirty = true;
+  function indexAt(t) { let lo = 0, hi = S.frames.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S.frames[m].t <= t) lo = m; else hi = m - 1; } return Math.max(0, lo); }
+  function seek(i) { if (!S.frames.length) return; cur = Math.max(0, Math.min(S.frames.length - 1, i)); playT = S.frames[cur].t; show(); syncVideo(true); }
+  function show() {
+    const n = S.frames.length; if (!n) return;
+    const f = S.frames[cur], d = D[cur] || {};
+    const yaw = $("#tgYaw").checked ? f.h : 0;
+    applyPose(real, f, f.q, yaw);
+    ghost.root.visible = $("#tgGhost").checked;
+    if (ghost.root.visible) { applyPose(ghost, f, f.tg, yaw); ghost.root.position.copy(real.root.position); ghost.root.updateMatrixWorld(true); }
+    for (const m of real.meshes) if (m.userData.link.endsWith("_foot")) m.material = d.overlap || d.gap < 2 || d.stacked ? mats.hit : (mats[m.userData.kind] || mats.print);
+    // CoM and support polygon in the displayed (possibly yawed) pose
+    const showCom = $("#tgCom").checked;
+    for (const o of [comBall, comRing, plumb, sup]) o.visible = showCom;
+    if (showCom) {
+      const c = comWorld(real, extraMasses()), fi = feetInfo(real);
+      comBall.position.copy(c); comRing.position.set(c.x, c.y, 0.8);
+      plumbGeo.setFromPoints([c.clone(), new THREE.Vector3(c.x, c.y, 0.8)]); plumb.computeLineDistances();
+      supGeo.setFromPoints(fi.poly.map(p => new THREE.Vector3(p[0], p[1], 0.6)));
+      const mg = margin([c.x, c.y], fi.poly);
+      sup.material.color.set(css(mg >= 10 ? "--ok" : mg >= 0 ? "--warn" : "--bad"));
+    }
+    real.L.base.getWorldPosition(tmp);
+    focus.set(tmp.x - 110, tmp.y, 120);
+    if ($("#tgCam").checked) { const dlt = tmp2.set(tmp.x - 40, tmp.y, controls.target.z).sub(controls.target).multiplyScalar(0.25); controls.target.add(dlt); cam.position.add(dlt); }
+    $("#scrub").max = n - 1; $("#scrub").value = cur;
+    $("#time").textContent = `${(f.t - S.frames[0].t).toFixed(2)} / ${(S.frames[n - 1].t - S.frames[0].t).toFixed(2)} s`;
+    const hud = $("#hud"); hud.hidden = false;
+    hud.innerHTML = [
+      `<span>${f.kind === "T" ? "閉迴路遙測（T）" : "開迴路回放（PLT，沒有 IMU）"}　狀態 <b>${f.st >= 0 ? STATES[f.st] || f.st : "PLAY"}</b>${isFinite(f.ph) ? `　相位 ${f.ph.toFixed(2)}` : ""}</span>`,
+      `<span>roll ${(d.roll || 0).toFixed(1)}°　pitch ${(d.pitch || 0).toFixed(1)}°　heading ${(f.h * DEG).toFixed(1)}°</span>`,
+      `<span>兩腳最短距離 <b style="color:${css(d.overlap || d.gap < 2 ? "--bad" : d.gap < 5 ? "--warn" : "--ok")}">${d.overlap ? "接觸" : (d.gap || 0).toFixed(1) + " mm"}</b>${d.stacked ? ' <b style="color:' + css("--bad") + '">俯視重疊</b>' : ""}　最大誤差 ${(d.emax || 0).toFixed(1)}°（${SHORT[d.ej || 0]}）</span>`,
+      `<span>最低電壓 ${isFinite(f.vmin) ? f.vmin.toFixed(1) + " V" : "—"}　最高溫度 ${isFinite(f.tmax) ? f.tmax + " °C" : "—"}</span>`,
+    ].join("");
+    for (let j = 0; j < 10; j++) {
+      const e = (f.q[j] - f.tg[j]) * DEG, ae = Math.abs(e);
+      cell("jq" + j, (f.q[j] * DEG).toFixed(1)); cell("jg" + j, (f.tg[j] * DEG).toFixed(1));
+      cell("je" + j, e.toFixed(1), ae >= 10 ? "bad" : ae >= 5 ? "warn" : "");
+      const v = f.volt ? f.volt[j] : NaN; cell("jv" + j, isFinite(v) ? v.toFixed(1) : "—", v < 6.5 ? "bad" : v < 7.0 ? "warn" : "");
+      cell("jc" + j, f.temp ? String(f.temp[j]) : "—");
+    }
+    dirty = true;
+  }
+  function setPlaying(p) { playing = p; $("#play").textContent = p ? "❚❚" : "▶"; lastNow = performance.now(); syncVideo(true); }
+  $("#scrub").addEventListener("input", (e) => { setPlaying(false); seek(+e.target.value); });
+  $("#play").addEventListener("click", () => { if (!S.frames.length) return; if (cur >= S.frames.length - 1) seek(0); setPlaying(!playing); });
+  for (const id of ["#tgGhost", "#tgYaw", "#tgCom"]) $(id).addEventListener("change", show);
+  for (const id of ["#tgMass", "#mBat", "#mBoard"]) $(id).addEventListener("change", () => { updateMassInfo(); D.length = 0; derive(0); show(); });
+  $("#tgShell").addEventListener("change", (e) => { mats.print.transparent = e.target.checked; mats.print.opacity = e.target.checked ? 0.35 : 1; mats.print.depthWrite = !e.target.checked; mats.print.needsUpdate = true; });
+  updateMassInfo();
+
+  // ================================================================ phone video, synced to the timeline
+  const vid = $("#vid");
+  $("#vfile").addEventListener("change", (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    vid.src = URL.createObjectURL(file); vid.hidden = false; $("#vctl").hidden = false; syncVideo(true);
+  });
+  $("#voff").addEventListener("change", () => syncVideo(true));
+  $("#valign").addEventListener("click", () => {
+    if (!vid.src || !S.frames.length) return;
+    $("#voff").value = (vid.currentTime - (S.frames[cur].t - S.frames[0].t)).toFixed(2); syncVideo(true);
+  });
+  function syncVideo(force) {
+    if (!vid.src || vid.hidden || !S.frames.length || !isFinite(vid.duration)) return;
+    const want = (S.frames[cur].t - S.frames[0].t) + (+$("#voff").value || 0);
+    vid.playbackRate = +$("#rate").value;
+    if (playing) { if (vid.paused && want >= 0 && want < vid.duration) vid.play().catch(() => {}); }
+    else if (!vid.paused) vid.pause();
+    if (force || Math.abs(vid.currentTime - want) > 0.15) { if (want >= 0 && want <= vid.duration) vid.currentTime = want; }
+  }
+  $("#rate").addEventListener("change", () => syncVideo(true));
+
+  // ================================================================ data sources: server sessions, or a dropped file
+  const API = location.protocol.startsWith("http");
+  let curPath = "", offset = 0, polling = null;
+  function loaded(label) {
+    derive(0); renderEvents(); renderValidation();
+    $("#info").textContent = `${label} · ${S.frames.length} 幀（T ${S.frames.filter(f => f.kind === "T").length}、PLT ${S.frames.filter(f => f.kind === "P").length}）` +
+      (S.hasGT ? " · 含模擬真值" : "") + (S.info.length ? " · " + S.info[S.info.length - 1] : "");
+    msg(S.frames.length ? "" : "這個 console.log 沒有 T 或 PLT 遙測行（韌體要先 TELEM 1）。");
+    seek(0);
+  }
+  async function listSessions() {
+    if (!API) { $("#sel").innerHTML = '<option value="">（離線頁面：把 console.log 拖進畫面）</option>'; return; }
+    const r = await (await fetch("api/sessions")).json();
+    $("#sel").innerHTML = '<option value="">— 選擇 session —</option>' + r.sessions.map(s =>
+      `<option value="${s.path}">${s.kind === "sim" ? "[模擬] " : ""}${s.name}（${(s.bytes / 1024).toFixed(0)} KB）${s.test ? "　" + s.test.slice(0, 70).replace(/</g, "&lt;") : ""}</option>`).join("");
+    if (curPath) $("#sel").value = curPath;
+  }
+  async function fetchMore() {
+    const r = await fetch(`api/log?path=${encodeURIComponent(curPath)}&offset=${offset}`);
+    if (!r.ok) return false;
+    const text = await r.text(); offset = +r.headers.get("X-Offset");
+    if (!text) return false;
+    const before = S.frames.length, ev = S.events.length;
+    feed(text); derive(Math.max(0, before - 1));  // the last frame may have just received its GT line
+    if (S.events.length !== ev) renderEvents();
+    return S.frames.length !== before;
+  }
+  async function openSession(path) {
+    if (polling) { clearInterval(polling); polling = null; }
+    resetData(); curPath = path; offset = 0; setPlaying(false);
+    if (!path) return;
+    msg("讀取中…"); await fetchMore(); loaded(path);
+    if ($("#follow").checked) startFollow();
+  }
+  function startFollow() {
+    if (polling || !curPath) return;
+    polling = setInterval(async () => {
+      if (await fetchMore()) { msg(""); seek(S.frames.length - 1); renderValidation(); $("#info").textContent = `${curPath} · ${S.frames.length} 幀（跟隨中）`; }
+    }, 250);
+  }
+  $("#sel").addEventListener("change", (e) => openSession(e.target.value));
+  $("#reload").addEventListener("click", listSessions);
+  $("#follow").addEventListener("change", async (e) => {
+    if (e.target.checked) { await listSessions(); if (!curPath) { const o = $("#sel").options[1]; if (o) { $("#sel").value = o.value; await openSession(o.value); } } startFollow(); }
+    else if (polling) { clearInterval(polling); polling = null; }
+  });
+  view.addEventListener("dragover", (e) => { e.preventDefault(); view.classList.add("drop"); });
+  view.addEventListener("dragleave", () => view.classList.remove("drop"));
+  view.addEventListener("drop", async (e) => {
+    e.preventDefault(); view.classList.remove("drop");
+    const file = e.dataTransfer.files[0]; if (!file) return;
+    if (polling) { clearInterval(polling); polling = null; }
+    resetData(); curPath = ""; $("#sel").value = "";
+    feed(await file.text() + "\n"); loaded(file.name);
+  });
+
+  // ================================================================ loop
+  function resize() { const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); cam.aspect = quad ? w / h : w / h; cam.updateProjectionMatrix(); dirty = true; }
+  new ResizeObserver(resize).observe(view); resize();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    makeMats(); for (const m of real.meshes) m.material = mats[m.userData.kind] || mats.print; for (const m of ghost.meshes) m.material = mats.ghost;
+    comBall.material = comRing.material = mats.com; show();
+  });
+  setView("斜前");
+  (function loop(now) {
+    if (playing && S.frames.length) {
+      playT += (now - lastNow) / 1000 * +$("#rate").value; lastNow = now;
+      const i = indexAt(playT);
+      if (i !== cur) { cur = i; show(); syncVideo(false); }
+      if (cur >= S.frames.length - 1 && !polling) setPlaying(false);
+    } else lastNow = now;
+    if (dirty) { drawCharts(); drawMap(); dirty = false; }
+    controls.update(); renderViews(); requestAnimationFrame(loop);
+  })(performance.now());
+  window.__viewer = { S, D };  // for debugging in the browser console
+  await listSessions();
+})();
+</script>
+</body>
+</html>
