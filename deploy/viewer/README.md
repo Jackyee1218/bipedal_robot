@@ -72,3 +72,4 @@ tools\isaacpy.cmd deploy\viewer\record_sim_session.py --student outputs/robot_v2
 - 2026-12-13：建立。用 golden rollout 轉檔與一份合成的實機紀錄（PLT＋T＋指令行，測完已刪除）驗證解析、播放、跟隨模式、離線匯出。
 - 2026-12-13：加入多視角、重心與支撐面、俯視重心圖、腳掌位移圖、影片對照、模擬真值驗證（結果見上表）。腳距改成碰撞盒的 3D 距離（原本是平面外框估算，腳掌側傾時不準）。
   **發現：v2slow 在模擬中就會腳碰腳**（`sim_sessions/student_v2slow_20261123_181749_flat_v1_vx0.05_f1.0_20261213_234559`，走路 400 幀）：兩腳掌接觸 73 幀（18%），俯視重疊 183 幀（46%），腳距中位數 3.7 mm，腳掌最高只抬 5.9 mm；靜止站立時腳距 2.2 mm。v2 沒有踝 roll，hip roll 會讓整片腳掌側傾，擺動腳的內緣常從支撐腳上方掠過。見 `docs/backlog.md` #28。**尚未用實機紀錄測試。**
+- 2026-12-15：`--version 3`（robot v3 session 在 `outputs/robot_v3/deploy/sessions/`）。`hardware/robot_v3/viewer.html` 不進 git、laptop 沒有 CAD 環境產生它，找不到時改畫最近的舊版模型（v2）並印出警告：關節與 IMU 姿態相同，腳掌位置（v3 往外 8 mm）與重心數字有差。

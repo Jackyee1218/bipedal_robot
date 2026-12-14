@@ -2,7 +2,7 @@ r"""PC console for the robot v2 runtime firmware (deploy/firmware) over USB.
 
 Type firmware commands (PING, STATUS, BENCH, BUSTEST 100, IMUCAL, INIT, WALK 0.1 1.6, SET ..., STAND, STOP, TELEM 1).
 Ctrl-C or typing STOP sends STOP (torque off: the robot is no longer held -- support it first).
-Every line from the board is saved to outputs/robot_v2/deploy/sessions/<timestamp>/console.log; telemetry lines
+Every line from the board is saved to outputs/robot_v<N>/deploy/sessions/<timestamp>/console.log; telemetry lines
 ("T ...", see main_rp2350.c telemetry_line) go to telemetry.csv.
 
 Usage (project venv with pyserial):
@@ -13,6 +13,7 @@ Usage (project venv with pyserial):
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import threading
 import time
@@ -47,7 +48,8 @@ def main() -> None:
     ap.add_argument("--exit-after", type=float, default=None, help="seconds after the --run commands, then exit")
     a = ap.parse_args()
     port = a.port or find_port()
-    out = ROOT / "outputs" / "robot_v2" / "deploy" / "sessions" / datetime.now().strftime("%Y%m%d_%H%M%S")
+    # robot version of the session folder: CUSTOM_BIPED_VERSION (default 2, the deploy tools before robot v3)
+    out = ROOT / "outputs" / f"robot_v{os.environ.get('CUSTOM_BIPED_VERSION', '2')}" / "deploy" / "sessions" / datetime.now().strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=False)
     log = (out / "console.log").open("w", encoding="utf-8", buffering=1)
     csv = (out / "telemetry.csv").open("w", encoding="utf-8", buffering=1)

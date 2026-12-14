@@ -1,0 +1,287 @@
+args:
+  teacher: outputs/robot_v3/control/sim2real/teacher_v3_20261214_224248/model_1499.pt
+  tag: v3
+  scenario: null
+  reward_preset: obs_lateral
+  symmetry: true
+  rounds: null
+  num_envs: null
+  enable_cameras: false
+  xr: false
+  device: cuda:0
+  visualizer: []
+  cpu: false
+  verbose: false
+  info: false
+  deterministic: false
+  rendering_mode: null
+  kit_args: ''
+  anim_recording_enabled: false
+  anim_recording_start_time: 0
+  anim_recording_stop_time: 10
+  headless: true
+  hide_ui: true
+  create_new_stage: false
+  physics_gpu: 0
+  active_gpu: 0
+sim2real:
+  teacher:
+    scenario: dr_rough_gait_slow_train_v2
+    init_checkpoint: outputs/robot_v3/control/flat_pipeline/iter3_distill_20261214_202609/model.pt
+    norm_stat_steps: 50
+    num_envs: 4096
+    max_iterations: 1500
+    num_steps_per_env: 24
+    save_interval: 200
+    critic_hidden_dims:
+    - 512
+    - 256
+    - 128
+    critic_warmup_iters: 50
+    init_std: 0.2
+    override_std: 0.05
+    learning_rate: 3.0e-05
+    schedule: adaptive
+    desired_kl: 0.01
+    entropy_coef: 0.002
+    clip_param: 0.2
+    gamma: 0.99
+    lam: 0.95
+    num_learning_epochs: 5
+    num_mini_batches: 4
+    value_loss_coef: 1.0
+    max_grad_norm: 1.0
+    push_interval_s:
+    - 4.0
+    - 8.0
+    push_speed: 0.25
+    reward_overrides:
+      gait_contact: 1.0
+    env_overrides:
+      sigma_heading: 0.1
+    reward_presets:
+      obs_lateral:
+        lateral_deviation: 0.0
+    symmetry: false
+    mirror_loss_coeff: 1.0
+    seed: 11
+  student:
+    scenario: dr_rough_gait_slow_train_v2
+    num_envs: 4096
+    rounds: 120
+    steps_per_round: 100
+    beta_rounds: 6
+    buffer_steps: 4000000
+    buffer_device: cpu
+    epochs_per_round: 2
+    batch_size: 16384
+    lr: 0.001
+    lr_min: 0.0001
+    val_frac: 0.05
+    push_interval_s:
+    - 4.0
+    - 8.0
+    push_speed: 0.25
+    mirror_augment: true
+    seed: 21
+pipeline:
+  robot: custom_biped
+  exp: exp2
+  actor:
+    hidden_dims:
+    - 512
+    - 256
+    - 128
+    activation: elu
+    obs_normalization: true
+    init_std: 0.2
+  collect:
+    num_envs: 4096
+    episode_s: 20.0
+    exec_noise_std: 0.05
+    teacher_params: control/rule_based/params/robot_v3_lean1_best.json
+    seed: 1
+  bc:
+    epochs: 60
+    batch_size: 8192
+    lr: 0.001
+    lr_min: 1.0e-05
+    weight_decay: 0.0
+    val_frac: 0.1
+    loss: mse
+    eval_episodes: 100
+    seed: 2
+  ppo:
+    num_envs: 4096
+    max_iterations: 1500
+    num_steps_per_env: 24
+    save_interval: 100
+    critic_hidden_dims:
+    - 512
+    - 256
+    - 128
+    critic_warmup_iters: 50
+    init_std: 0.05
+    learning_rate: 3.0e-05
+    schedule: adaptive
+    desired_kl: 0.01
+    entropy_coef: 0.002
+    clip_param: 0.2
+    gamma: 0.99
+    lam: 0.95
+    num_learning_epochs: 5
+    num_mini_batches: 4
+    value_loss_coef: 1.0
+    max_grad_norm: 1.0
+    push_interval_s:
+    - 4.0
+    - 8.0
+    push_speed: 0.1
+    init_at_random_ep_len: true
+    seed: 3
+  filter:
+    rollout_envs: 4096
+    rollout_noise_std: 0.05
+    max_lateral_m:
+    - 0.05
+    - 0.05
+    - 0.04
+    max_heading_deg: 10.0
+    max_speed_err_frac: 0.25
+    max_torque_sat_frac: 0.05
+    min_steps: 10
+    distance_coef: 0.8
+    top_frac_per_bin: 0.5
+    cmd_bins: 3
+    prev_mix_frac: 0.2
+    stop_if_kept_below: 0.3
+  eval:
+    episodes: 100
+    episode_s: 20.0
+    seed: 42
+    push_speed: 0.15
+    push_times_s:
+    - 5.0
+    - 10.0
+    - 15.0
+    video_speeds:
+    - 0.03
+    - 0.045
+    - 0.055
+    video_freq: 1.0
+    gait_quality: true
+  scenario: flat_slow_v2
+  env_overrides:
+    gait_swing_start: 0.025
+    gait_swing_frac: 0.375
+    clearance_target: 0.02
+    sigma_vx: 0.03
+    feet_gap_target: 0.016
+    lateral_vel_tau: 3.0
+  reward_overrides:
+    torque: -0.7
+    clearance: 10.0
+    feet_gap: -500.0
+    lateral_vel_avg: -20000.0
+    torque_over_rated: -30.0
+    joint_vel_near_cap: -5.0
+    feet_slip: -40.0
+scenario: dr_rough_gait_slow_train_v2
+dr:
+  action_delay_phys_steps:
+  - 0
+  - 8
+  kp_scale:
+  - 0.7
+  - 1.3
+  kd_scale:
+  - 0.7
+  - 1.3
+  effort_scale:
+  - 0.8
+  - 1.2
+  foot_friction:
+  - 0.4
+  - 1.2
+  mass_scale:
+  - 0.85
+  - 1.15
+  base_com_offset: 0.01
+  obs_noise_ang_vel: 0.1
+  obs_noise_gravity: 0.03
+  obs_noise_joint_pos: 0.01
+  obs_noise_joint_vel: 0.3
+  heading_bias: 0.035
+  joint_offset: null
+  imu_tilt: null
+  action_drop_prob: null
+  actuator_velocity_limit: 5.2
+  rough_terrain:
+    amplitude: 0.008
+    levels: 10
+    cols: 16
+    tile_size:
+    - 6.0
+    - 8.0
+    robots_per_tile: 8
+    horizontal_scale: 0.05
+    init_level_max: 6
+    curriculum: true
+gait_var:
+  resample_interval_s:
+  - 3.0
+  - 6.0
+  zero_speed_prob: 0.1
+  stand_prob: 0.1
+  clearance_range: null
+  sigma_clearance: 0.008
+env:
+  robot_name: custom_biped
+  num_envs: 4096
+  episode_length_s: 20.0
+  cmd_vx_range:
+  - 0.03
+  - 0.055
+  gait_freq_range:
+  - 0.9
+  - 1.1
+  init_joint_noise: 0.05
+  push_interval_s:
+  - 4.0
+  - 8.0
+  push_speed: 0.25
+  rewards:
+    track_vx: 1.5
+    track_heading: 0.5
+    lateral_vel: -1.0
+    lateral_deviation: 0.0
+    orientation: -2.0
+    base_height: -20.0
+    alive: 0.5
+    termination: -20.0
+    torque: -0.7
+    action_rate: -0.01
+    joint_limits: -2.0
+    feet_air_time: 1.0
+    contact_force: -0.001
+    lateral_vel_avg: -20000.0
+    clearance: 10.0
+    feet_gap: -500.0
+    feet_slip: -40.0
+    torque_over_rated: -30.0
+    joint_vel_near_cap: -5.0
+    gait_contact: 1.0
+  sigma_vx: 0.03
+  sigma_heading: 0.1
+  target_air_time: 0.25
+  gait_swing_start: 0.025
+  gait_swing_frac: 0.375
+  contact_force_limit: 11.5
+  scenario: dr_rough_gait_slow_train_v2
+  clearance_target: 0.02
+  actuator_velocity_limit: 5.2
+  fall_com_height: 0.126
+  min_step_air_time: 0.03
+  seed: 21
+teacher: outputs/robot_v3/control/sim2real/teacher_v3_20261214_224248/model_1499.pt
+git_commit: 8b5cabe+dirty

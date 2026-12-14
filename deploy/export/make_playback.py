@@ -12,6 +12,7 @@ step; joint positions (absolute, firmware joint order) at [11, 11 + J).
 from __future__ import annotations
 
 import argparse
+import os
 import struct
 from pathlib import Path
 
@@ -24,7 +25,7 @@ def main() -> int:
     ap.add_argument("--env", type=int, default=0)
     ap.add_argument("--skip-s", type=float, default=1.0, help="standing part at the start to drop")
     a = ap.parse_args()
-    exp = a.export_dir or sorted((ROOT / "outputs" / "robot_v2" / "deploy").glob("export_*"))[-1]
+    exp = a.export_dir or sorted((ROOT / "outputs" / f"robot_v{os.environ.get('CUSTOM_BIPED_VERSION', '2')}" / "deploy").glob("export_*"))[-1]
     raw = (exp / "golden_rollout.bin").read_bytes()
     steps, envs, J, od = struct.unpack("<4i", raw[:16])
     row = 11 + 3 * J + od + J

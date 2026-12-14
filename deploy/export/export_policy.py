@@ -112,7 +112,8 @@ def main() -> None:
     tcfg = yaml.safe_load((student.parent / "config.yaml").read_text(encoding="utf-8"))
     vx_rng = [float(x) for x in tcfg["env"]["cmd_vx_range"]]
     fq_rng = [float(x) for x in tcfg["env"]["gait_freq_range"]]
-    clr_rng = [float(x) for x in tcfg["gait_var"]["clearance_range"]]
+    # robot v3 students: no clearance range in training, the input is always 0 (decisions.md #37) -> CLEARANCE_MAX 0
+    clr_rng = [float(x) for x in (tcfg["gait_var"]["clearance_range"] or (0.0, 0.0))]
 
     def arr(vals, fmt):
         return "{" + ", ".join(fmt(v) for v in vals) + "}"

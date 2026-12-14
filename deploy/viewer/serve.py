@@ -38,7 +38,15 @@ def build_page(version: int) -> str:
     """viewer.html template + the robot, meshes and three.js blocks of hardware/robot_v<N>/viewer.html."""
     src = ROOT / "hardware" / f"robot_v{version}" / "viewer.html"
     if not src.exists():
-        sys.exit(f"[viewer] {src} not found")
+        # robot v3 (2026-12-15): hardware/robot_v3/viewer.html is not in git and the laptop has no CAD environment to
+        # build it -> draw the newest older model; joints and IMU are the same, only the v3 foot (8 mm further out)
+        # and the tail mass differ, so the foot spacing and CoM numbers are off by that much
+        older = [v for v in range(version - 1, 0, -1) if (ROOT / "hardware" / f"robot_v{v}" / "viewer.html").exists()]
+        if not older:
+            sys.exit(f"[viewer] {src} not found")
+        print(f"[viewer] WARNING {src.relative_to(ROOT)} not found: drawing the robot v{older[0]} model "
+              f"(same joints; foot spacing / CoM differ from robot v{version})", flush=True)
+        src = ROOT / "hardware" / f"robot_v{older[0]}" / "viewer.html"
     blocks = SCRIPT_RE.findall(src.read_text(encoding="utf-8"))
     # robot.json and the base64 meshes share one block (window.__ROBOT__ = ...; window.__MESHES__ = ...)
     data = [b for b in blocks if b.lstrip().startswith("window.__")]

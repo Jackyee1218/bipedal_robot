@@ -107,6 +107,19 @@ SCENARIOS.update({
     "flat_slow_v2": {**_SLOW_CMD_V2, "dr": _SLOW_SERVO},
 })
 
+# robot v3 sim-to-real (2026-12-14, decisions.md #40): the v2slow set on the v3 command range; the gait variation keeps
+# standing, stepping in place and start / stop (user decision 2026-10-06) but not the clearance command (decisions.md
+# #37: the swing apex is a fixed reward target, the clearance input stays 0 like on the real robot)
+_GAIT_VAR_V2 = {"resample_interval_s": (3.0, 6.0), "zero_speed_prob": 0.1, "stand_prob": 0.1}
+SCENARIOS.update({
+    "dr_slow_v2": {**_SLOW_CMD_V2, "dr": {**_MODERATE_DR, **_SLOW_SERVO}},
+    "rough_eval_slow_v2": {**_SLOW_CMD_V2, "dr": {"rough_terrain": _ROUGH_EVAL, **_SLOW_SERVO}},
+    "dr_rough_eval_slow_v2": {**_SLOW_CMD_V2, "dr": {**_MODERATE_DR, "rough_terrain": _ROUGH_EVAL, **_SLOW_SERVO}},
+    "gait_eval_slow_v2": {**_SLOW_CMD_V2, "dr": _SLOW_SERVO, "gait_var": _GAIT_VAR_V2},
+    "dr_rough_gait_slow_train_v2": {**_SLOW_CMD_V2, "dr": {**_MODERATE_DR, "rough_terrain": _ROUGH_TRAIN_V2, **_SLOW_SERVO},
+                                    "gait_var": _GAIT_VAR_V2},
+})
+
 SINGLE_ITEM_PROBES: dict[str, dict] = {k: {"dr": {k: v}} for k, v in _MODERATE_DR.items()}
 """One moderate-range item at a time (diagnostic only, not a training scenario): which item hurts a policy most."""
 

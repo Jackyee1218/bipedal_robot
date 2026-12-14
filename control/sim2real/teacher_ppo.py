@@ -31,6 +31,8 @@ parser.add_argument("--symmetry", action="store_true", help="Left-right mirror a
 parser.add_argument("--max_iterations", type=int, default=None)
 parser.add_argument("--num_envs", type=int, default=None)
 parser.add_argument("--init", type=str, default=None, help="Teacher checkpoint to resume from (55 inputs).")
+parser.add_argument("--env_preset", default=None, help="Key of TeacherCfg.env_presets (robot v3: tight_vx).")
+parser.add_argument("--std", type=float, default=None, help="Exploration std after loading (default: override_std).")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -131,6 +133,11 @@ def main():
             setattr(env.cfg.rewards, k, v)
     for k, v in t.env_overrides.items():
         setattr(env.cfg, k, v)
+    if args_cli.env_preset:
+        for k, v in t.env_presets[args_cli.env_preset].items():
+            setattr(env.cfg, k, v)
+    if args_cli.std is not None:
+        t.override_std = args_cli.std
     out = run_dir(env.rb, "teacher", args_cli.tag)
     agent_cfg = handle_deprecated_rsl_rl_cfg(runner_cfg(t, pipe.actor, total), metadata.version("rsl-rl-lib"))
     if args_cli.init:
@@ -149,6 +156,10 @@ def main():
     runner.load(str(init_path), load_cfg={"actor": True}, strict=True, map_location=agent_cfg.device)
     actor = runner.alg.actor
     freeze_normalizer(actor)
+    if t.override_std is not None:
+        with torch.no_grad():
+            actor.distribution.std_param.fill_(t.override_std)
+        print(f"[teacher] exploration std set to {t.override_std}", flush=True)
 
     t0 = time.time()
     warm = min(t.critic_warmup_iters, total)  # also when resuming: only the actor is loaded, the critic is new

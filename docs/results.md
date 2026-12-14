@@ -36,6 +36,21 @@
 - 「滑動」是世界座標的支撐腳底中心水平速度（2026-12-14 修正 `q_slip`，各階段用 `*_slipfix_*` 重跑固定集，其他欄位數字完全相同；`control/flat_pipeline/log_robot_v3.md` 問題 11）。舊算法在跟著機身 yaw 轉的座標系相減，把 yaw 擺動算成滑動（最終模型舊值 14.5 mm/s）。所有模型實際滑動都在 1–2 mm/s；和老師真正的差異是**機身 yaw 擺動**（0.5 → 1.5–1.7°/s）。
 - desktop（RTX 5060）每輪 PPO 約 47–49 分鐘，整輪（含評估、影片、收集、蒸餾）約 70 分鐘。
 
+## v3 sim2real（control/sim2real，2026-12-15，第一版，未通過部署門檻）
+
+teacher v3（55 維特權觀測，從平地最終模型接續，1500 次，`teacher_v3_20261214_224248`）→ student v3（210 維可部署觀測，DAgger 120 輪，`student_v3_20261215_015946`）。sim-to-real 判定（`rescore.py`：沒跌倒、速度在指令 ±25%、方向 < 10°），100 episode、seed 42。run 路徑相對於 `outputs/robot_v3/control/sim2real/`；過程見 [`control/sim2real/log_robot_v3.md`](../control/sim2real/log_robot_v3.md)。
+
+| 場景 | student v3 成功／跌倒 | 速度比 p50 | 方向 p90 | int8 匯出 | 平地最終模型 flat3（零樣本） |
+|---|---|---|---|---|---|
+| 平地 `flat_slow_v2` | 92%／0% | 1.17 | 1.1° | 88%／0% | 100%／0% |
+| 中等隨機化 `dr_slow_v2` | 83%／0% | 0.85 | 5.1° | 84%／0% | 9%／39% |
+| 粗糙 `rough_eval_slow_v2` | 70%／0% | 0.93 | 16.4° | — | 1%／96% |
+| 隨機化＋粗糙 `dr_rough_eval_slow_v2` | 14%／0% | 0.50 | 24.8° | — | 0%／94% |
+| 站立／啟停 `gait_eval_slow_v2` | 100%／0% | — | — | — | 91%／8% |
+
+- 不跌倒（全部 0%），但速度追隨沒過門檻（平地、中等隨機化 ≥ 95%，粗糙 ≥ 85%）：teacher 在組合場景也只走到指令的 0.49 倍（成功 12%／跌倒 2%）。12-15 接著試 `sigma_vx` 0.03 → 0.015 的接續訓練。
+- 實機測試用的匯出與韌體：`outputs/robot_v3/deploy/export_student_v3_20261215_015946_20261215_034722`、`firmware_build/20261215_034906`（單元測試全過）。
+
 # robot v2
 
 機器人：`custom_biped` v2（tag `robot-v2`，0.670 kg；大腿 70、小腿 55 mm，膝 0–110°；其他同 v1）。評估集、判定與 v1 相同（sim-to-real 判定，`rescore.py`）。過程見 [`control/sim2real/log_robot_v2.md`](../control/sim2real/log_robot_v2.md)。

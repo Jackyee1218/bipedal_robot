@@ -4,17 +4,17 @@
 # Tools: CMake + Ninja from the project venv .venv_fw (uv pip install cmake ninja); ARM GCC 14.2, Pico SDK 2.1 and
 # picotool from tools/fw_toolchain/ (extract once with setup_toolchain.sh from the teammate handoff zip);
 # falls back to the old location references/mango_x4_handoff_20261117/.../mango_feetech/.tools.
-# Output: outputs/robot_v2/deploy/firmware_build/<timestamp>/biped_runtime.uf2 (+ .elf, .map, build info).
+# Output: outputs/robot_v${CUSTOM_BIPED_VERSION:-2}/deploy/firmware_build/<timestamp>/biped_runtime.uf2 (+ .elf, .map, build info).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 TOOLS="$ROOT/tools/fw_toolchain"
 [ -d "$TOOLS" ] || TOOLS="$ROOT/references/mango_x4_handoff_20261117/MANGO_X4_HANDOFF/mango_feetech/.tools"
 [ -d "$TOOLS" ] || { echo "[firmware] toolchain not found; run deploy/firmware/setup_toolchain.sh <handoff zip>" >&2; exit 1; }
-EXPORT="${1:-$(ls -d "$ROOT"/outputs/robot_v2/deploy/export_* | sort | tail -1)}"
+EXPORT="${1:-$(ls -d "$ROOT"/outputs/robot_v${CUSTOM_BIPED_VERSION:-2}/deploy/export_* | sort | tail -1)}"
 EXPORT="$(cd "$EXPORT" && pwd)"  # cmake resolves relative paths against the build folder
 shift || true
-OUT="$ROOT/outputs/robot_v2/deploy/firmware_build/$(date +%Y%m%d_%H%M%S)"
+OUT="$ROOT/outputs/robot_v${CUSTOM_BIPED_VERSION:-2}/deploy/firmware_build/$(date +%Y%m%d_%H%M%S)"
 BUILD="$OUT/build"
 mkdir -p "$BUILD"
 export PATH="$ROOT/.venv_fw/Scripts:$TOOLS/bin:$PATH"

@@ -30,6 +30,7 @@ p.add_argument("--stand_s", type=float, default=1.0)
 p.add_argument("--walk_s", type=float, default=4.0)
 p.add_argument("--vx", type=float, default=0.10)
 p.add_argument("--freq", type=float, default=1.6)
+p.add_argument("--scenario", default="flat_v1", help="noise-free scenario (robot v3: flat_slow_v2, the v3 servo speed cap)")
 AppLauncher.add_app_launcher_args(p)
 a = p.parse_args()
 a.headless = True
@@ -50,7 +51,7 @@ dst = out / "golden_rollout.bin"
 assert out.is_dir() and not dst.exists(), f"need an export folder without golden_rollout.bin: {out}"
 cfg = PipelineCfg()
 n = a.envs
-env = make_env(cfg, "flat_v1", n, a.stand_s + a.walk_s + 2.0, 0, obs_version=2)
+env = make_env(cfg, a.scenario, n, a.stand_s + a.walk_s + 2.0, 0, obs_version=2)
 agent = load_agent_v2(f"student:{(ROOT / a.student).as_posix()}", env, cfg.actor, ROOT)
 env.reset()
 J = len(env.rb.ACTION_JOINT_NAMES)
@@ -63,10 +64,12 @@ rows = []
 
 def record(action_applied_next: torch.Tensor) -> None:
     o = env.obs_v2["student"]
+    # the clearance the policy sees: 0 without a clearance range (robot v3, biped_env._observations_v2)
+    clr = env.clearance_cmd if env.cfg.gait_var.clearance_range is not None else torch.zeros_like(env.clearance_cmd)
     act = agent.compute_action(None)
     rows.append(torch.cat((
         env.base_ang_vel, env.projected_gravity, env.heading_error.unsqueeze(-1), env.cmd_vx.unsqueeze(-1),
-        env.gait_freq.unsqueeze(-1), env.gait_phase.unsqueeze(-1), env.clearance_cmd.unsqueeze(-1),
+        env.gait_freq.unsqueeze(-1), env.gait_phase.unsqueeze(-1), clr.unsqueeze(-1),
         env.leg_pos, env.leg_vel, env.actions, o, act), dim=-1).cpu())
     return act
 
@@ -95,7 +98,7 @@ with dst.open("wb") as f:
     f.write(struct.pack("<4i", data.shape[0], n, J, obs_dim))
     f.write(data.float().numpy().astype("<f4").tobytes())
 meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
-meta["golden_rollout"] = {"scenario": "flat_v1", "envs": n, "steps": data.shape[0], "stand_s": a.stand_s,
+meta["golden_rollout"] = {"scenario": a.scenario, "envs": n, "steps": data.shape[0], "stand_s": a.stand_s,
                           "walk_s": a.walk_s, "vx": a.vx, "freq": a.freq,
                           "distance_m": [round(float(x), 3) for x in env.com_pos[:, 0]]}
 (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

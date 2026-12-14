@@ -11,9 +11,9 @@ for raw positions; motion segments are cut automatically and each one is assigne
   .venv_fw\\Scripts\\python.exe deploy\\calibration\\joint_probe.py --joints left_ankle_pitch,tail_yaw   (subset)
   .venv_fw\\Scripts\\python.exe deploy\\calibration\\joint_probe.py --capture <label> [--seconds 3]
       static pose capture (zero pose, check poses): mean / std / min / max count per ID ->
-      outputs/robot_v2/deploy/calibration/capture_<ts>_<label>/capture.json
+      outputs/robot_v<N>/deploy/calibration/capture_<ts>_<label>/capture.json
 
-Output: outputs/robot_v2/deploy/calibration/probe_<ts>/ (samples.csv, report.txt, report.json). No writes to servos.
+Output: outputs/robot_v<N>/deploy/calibration/probe_<ts>/ (samples.csv, report.txt, report.json). No writes to servos.
 Positive directions (URDF axes, +X forward, +Y left, +Z up):
   hip_roll +X: foot swings to the robot's LEFT     hip_pitch +Y: leg swings BACKWARD
   knee +Y: bends, shank swings BACKWARD (heel toward the seat, like a human knee; 0..110 deg)
@@ -23,6 +23,7 @@ Positive directions (URDF axes, +X forward, +Y left, +Z up):
 from __future__ import annotations
 
 import argparse
+import os
 import csv
 import json
 import re
@@ -32,7 +33,8 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CALIB = ROOT / "deploy" / "calibration" / "robot_v2.json"
+ROBOT_V = int(os.environ.get("CUSTOM_BIPED_VERSION", "2"))  # default 2: the tool before robot v3
+CALIB = ROOT / "deploy" / "calibration" / f"robot_v{ROBOT_V}.json"
 ORDER = ["right_hip_roll", "right_hip_pitch", "right_knee", "right_ankle_pitch",
          "left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle_pitch", "tail_yaw", "tail_pitch"]
 # direction of the FIRST hand move per joint, in joint-angle sign (hip rolls outward: right -, left +)
@@ -186,7 +188,7 @@ def report(res: dict, probe: Path) -> None:
 def capture(port: str, label: str, seconds: float, ids: list[int]) -> int:
     import serial
 
-    probe = ROOT / "outputs" / "robot_v2" / "deploy" / "calibration" / f"capture_{datetime.now():%Y%m%d_%H%M%S}_{label}"
+    probe = ROOT / "outputs" / f"robot_v{ROBOT_V}" / "deploy" / "calibration" / f"capture_{datetime.now():%Y%m%d_%H%M%S}_{label}"
     probe.mkdir(parents=True, exist_ok=False)
     samples: dict[int, list[int]] = {i: [] for i in ids}
     with serial.Serial(port, 115200, timeout=0.5) as sp:
@@ -249,7 +251,7 @@ def main() -> int:
     ids = [int(x) for x in a.ids.split(",")]
     if a.capture:
         return capture(a.port, a.capture, a.seconds, ids)
-    probe = ROOT / "outputs" / "robot_v2" / "deploy" / "calibration" / f"probe_{datetime.now():%Y%m%d_%H%M%S}"
+    probe = ROOT / "outputs" / f"robot_v{ROBOT_V}" / "deploy" / "calibration" / f"probe_{datetime.now():%Y%m%d_%H%M%S}"
     probe.mkdir(parents=True, exist_ok=False)
     (probe / "order.json").write_text(json.dumps(order))
     rows = poll(a.port, a.max_seconds, probe, ids, order, a.auto_stop)

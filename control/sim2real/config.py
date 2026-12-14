@@ -6,6 +6,7 @@ copied); only what differs is defined here.
 
 from __future__ import annotations
 
+import os
 from dataclasses import asdict, dataclass, field
 
 
@@ -25,6 +26,10 @@ class TeacherCfg:
     critic_hidden_dims: tuple[int, ...] = (512, 256, 128)
     critic_warmup_iters: int = 50
     init_std: float = 0.2
+    override_std: float | None = None
+    """Exploration std written into the actor after the checkpoint is loaded (the loaded std replaces ``init_std``: teachers
+    v1-v5 and v2ft started from the std stored in their init checkpoint). Robot v3 uses 0.05, see
+    ``control/flat_pipeline/log_robot_v3.md`` problem 10."""
     learning_rate: float = 3e-4
     schedule: str = "adaptive"
     desired_kl: float = 0.01
@@ -52,6 +57,8 @@ class TeacherCfg:
         "sigma_vx": 0.05,
     })
     """Env reward settings for training (teacher v1 used the 03 values: sigma_heading 0.2, sigma_vx 0.1)."""
+    env_presets: dict = field(default_factory=dict)
+    """Extra env overrides selected with ``--env_preset`` (robot v3 fine-tune of 2026-12-15; empty before)."""
     reward_presets: dict = field(default_factory=lambda: {
         # round 5 (user decision 2026-10-06): drop the unobservable, accumulating lateral position penalty (the largest
         # term, -26.7 per episode in teacher v4) and penalise the steady sideways drift the teacher can observe instead;
@@ -81,6 +88,10 @@ class StudentCfg:
     """The teacher acts with probability beta = 1 - round / beta_rounds (per env and round), then only the student."""
     buffer_steps: int = 4_000_000
     """Aggregated dataset size (oldest samples dropped first)."""
+    buffer_device: str = "env"
+    """Where the aggregated dataset lives: "env" (the simulation GPU, runs up to robot v2) or "cpu" (pinned host memory;
+    robot v3 on the 8 GB desktop GPU, where the 3.4 GB buffer next to the rough-terrain env spilled into shared memory and
+    made every round ~12x slower, log_robot_v3.md). Mini-batches are copied to the GPU, so the training is the same."""
     epochs_per_round: int = 2
     batch_size: int = 16384
     lr: float = 1e-3
@@ -98,5 +109,34 @@ class Sim2RealCfg:
     teacher: TeacherCfg = field(default_factory=TeacherCfg)
     student: StudentCfg = field(default_factory=StudentCfg)
 
+    def __post_init__(self):
+        """Robot-version profile (``CUSTOM_BIPED_VERSION``, like ``flat_pipeline/config.py``); versions 1-2 keep the
+        defaults above, so the recorded v1 / v2 runs stay reproducible."""
+        if int(os.environ.get("CUSTOM_BIPED_VERSION", "1")) >= 3:
+            apply_v3_profile(self)
+
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def apply_v3_profile(cfg: Sim2RealCfg) -> None:
+    """Robot v3 (2026-12-14, decisions.md #40): a new teacher from the v3 flat model (backlog #31), the v3 command range
+    and servo cap, and the v3 flat reward set (``flat_pipeline.config.apply_v3_profile``, applied by ``make_env``) kept
+    as it is: the robot v1 sim-to-real overrides that were scaled for robot v1 are not applied on top of it."""
+    t, s = cfg.teacher, cfg.student
+    t.scenario = s.scenario = "dr_rough_gait_slow_train_v2"
+    t.init_checkpoint = "outputs/robot_v3/control/flat_pipeline/iter3_distill_20261214_202609/model.pt"
+    t.max_iterations = 1500
+    # the v3 distilled actor collapsed in flat PPO at std 0.2 / lr 3e-4 (flat_pipeline/log_robot_v3.md problem 10)
+    t.override_std = 0.05
+    t.learning_rate = 3e-5
+    # relaxed gait clock as for robot v1; the v3 clearance (+10, fixed 20 mm target) replaces the v1 clearance +5
+    t.reward_overrides = {"gait_contact": 1.0}
+    # v3 keeps sigma_vx 0.03 (0.05 is twice the v3 speed range); heading width as for robot v1
+    t.env_overrides = {"sigma_heading": 0.1}
+    # v3 already penalises the 3 s filtered lateral velocity (-20000); obs_lateral only drops the lateral position term
+    t.reward_presets = {"obs_lateral": {"lateral_deviation": 0.0}}
+    s.buffer_device = "cpu"
+    # 2026-12-15 fine-tune (log_robot_v3.md): teacher v3 / student v3 walk at 0.85x (DR) and 0.5x (DR + rough) of the
+    # command with no falls; exp(-(err/0.03)^2) still pays 0.64 at half of a 0.04 m/s command -> half the width
+    t.env_presets = {"tight_vx": {"sigma_vx": 0.015}}

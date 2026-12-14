@@ -355,7 +355,10 @@ class BipedWalkEnv(DirectRLEnv):
             noisy = noisy.clone()
             noisy[:, self.layout.slices()["heading_error"]] += self._heading_bias.unsqueeze(-1)
         noisy = self._sensor_errors(noisy)
-        frame = itf2.student_frame(noisy, self.clearance_cmd)
+        # the clearance input carries the commanded apex only when it varies (gait_var.clearance_range); a fixed
+        # clearance_target is a reward target, not an input (decisions.md #37: the real robot sends 0)
+        c_obs = self.clearance_cmd if self.cfg.gait_var.clearance_range is not None else torch.zeros_like(self.clearance_cmd)
+        frame = itf2.student_frame(noisy, c_obs)
         fresh = self.episode_length_buf == 0
         self._hist = torch.roll(self._hist, 1, dims=1)
         self._hist[:, 0] = frame
@@ -368,7 +371,7 @@ class BipedWalkEnv(DirectRLEnv):
         delay = (self._delay.float() * self.physics_dt) if self._delay is not None else torch.zeros(n, device=self.device)
         priv = torch.cat((self._foot_friction.unsqueeze(-1), self._mass_scale.unsqueeze(-1), self._gain_scale,
                           delay.unsqueeze(-1), amp.unsqueeze(-1), self.com_pos[:, 2:3],
-                          self.foot_in_contact().float(), self.clearance_cmd.unsqueeze(-1)), dim=-1)
+                          self.foot_in_contact().float(), c_obs.unsqueeze(-1)), dim=-1)
         teacher = torch.cat((clean, priv), dim=-1)
         self.obs_v2 = {"policy": teacher, "critic": teacher, "student": self._hist.reshape(n, -1)}
         return self.obs_v2  # kept for agents that act on the student group (reset() does not refresh obs_buf)

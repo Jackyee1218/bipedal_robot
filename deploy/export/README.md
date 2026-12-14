@@ -65,3 +65,16 @@ student v2slow（`student.pt` SHA256 `5d8e822e…27fb9`）由組員提供，放�
 - 匯出 `export_student_v2slow_20261123_181749_20261213_224423`：int8 與 fp32 動作差最大 0.0185（關節目標 0.27°），和 11-24 的匯出相同。
 - 標準答案（`--vx 0.05 --freq 1.0`）：4 台走 0.248／0.238／0.244／0.239 m、無跌倒，和 11-24（0.24–0.25 m）一致 → desktop 的模擬環境和原本的電腦結果相同。
 - `make_playback.py`：202 幀（4.04 秒），關節擺幅 20–61°。
+
+## 紀錄（2026-12-15）：robot v3 student
+
+```powershell
+$env:CUSTOM_BIPED_VERSION = "3"
+tools\isaacpy.cmd deploy\export\export_policy.py --student outputs/robot_v3/control/sim2real/student_v3_20261215_015946/student.pt
+tools\isaacpy.cmd deploy\export\record_golden.py --headless --export <匯出資料夾> --student <同上> --vx 0.045 --freq 1.0 --scenario flat_slow_v2
+.venv_fw\Scripts\python.exe deploy\export\make_playback.py <匯出資料夾>
+```
+
+- 匯出 `outputs/robot_v3/deploy/export_student_v3_20261215_015946_20261215_034722`：int8 與 fp32 動作差最大 0.030（關節目標 0.43°）；v3 訓練沒有抬腳範圍 → `CLEARANCE_MAX 0`（韌體拒絕非 0 的抬腳指令）。
+- `record_golden.py` 改成記錄策略實際看到的抬腳輸入（v3 是 0，env 內部的 `clearance_cmd` 是固定目標 0.02），否則韌體單元測試觀測誤差 0.02。新增 `--scenario`（v3 用 `flat_slow_v2`，含伺服速度上限）。
+- 標準答案 4 台以 0.045 m/s、1.0 Hz 走 4 秒：0.195–0.203 m、無跌倒；回放 202 幀。int8 模擬閉迴路：平地 88%、中等隨機化 84%，跌倒 0%。

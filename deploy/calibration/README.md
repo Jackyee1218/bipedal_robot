@@ -33,3 +33,7 @@
 3. 陀螺儀偏置：韌體開機時自動量 2 秒（要保持靜止）。
 
 注意：`hardware/robot_v2/reports/servo_map.json` 是建模時假設的 ID 與零點，和實機不同；實機一律以這個檔案為準。
+
+## `robot_v3.json`（2026-12-15）
+
+從 `robot_v2.json` 複製：robot v3 是 v2 的機身換上 v3 腳掌（往外 8 mm）和尾端配重，伺服、ID、方向、擺臂都沒變，所以 v2 的量測仍適用。換腳掌後用 `joint_probe.py`（或 `deploy/field_tests/v3_test.cmd` 第 2 項）確認 ID／方向，並在零點姿勢確認腳踝零點（腳底平貼）。deploy 工具用 `CUSTOM_BIPED_VERSION=3` 時讀這個檔案。

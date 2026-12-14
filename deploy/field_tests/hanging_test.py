@@ -44,13 +44,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
 from robot_cli import HEADER as T_HEADER  # noqa: E402  (firmware "T" telemetry columns, deploy/host)
 
 ROOT = Path(__file__).resolve().parents[2]
-DEPLOY_OUT = ROOT / "outputs" / "robot_v2" / "deploy"
+DEPLOY_OUT = ROOT / "outputs" / "robot_v2" / "deploy"  # set from the model's robot version in main()
 JOINTS = ["left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle_pitch", "right_hip_roll", "right_hip_pitch",
           "right_knee", "right_ankle_pitch", "tail_yaw", "tail_pitch"]
 SERVO_IDS = list(range(1, 11))
-MODELS = {  # firmware build, default WALK frequency (inside the model's trained range)
-    "v2ft": {"build": "20261125_155757", "freq": 1.6},
-    "v2slow": {"build": "20261213_224607", "freq": 1.0},
+MODELS = {  # robot version, firmware build, default WALK command (inside the model's trained range)
+    "v2ft": {"robot": 2, "build": "20261125_155757", "freq": 1.6, "vx": 0.05},
+    "v2slow": {"robot": 2, "build": "20261213_224607", "freq": 1.0, "vx": 0.05},
+    # robot v3 student (2026-12-15): trained at 0.9-1.1 Hz, 0.03-0.055 m/s; build set after deploy/export + firmware
+    "v3": {"robot": 3, "build": "20261215_034906", "freq": 1.0, "vx": 0.045},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run
@@ -203,23 +205,62 @@ def init_to_stand(b: Board, pre: list[str]) -> None:
     raise RuntimeError("INIT did not reach STAND in 25 s")
 
 
+def key_pressed() -> str | None:
+    """A key pressed in this console window (Windows), else None; never blocks."""
+    try:
+        import msvcrt
+    except ImportError:
+        return None
+    if not msvcrt.kbhit():
+        return None
+    ch = msvcrt.getwch()
+    return ch if ch not in ("\x00", "\xe0") else (msvcrt.getwch() and "?")
+
+
+def hold_until_key(b: Board, w, prompt: str) -> str:
+    """Keep logging telemetry while the robot holds its pose, until a key; returns the key ('q' cancels)."""
+    print(prompt, flush=True)
+    while True:
+        for line in b.lines(0.1):
+            if line.startswith("T "):
+                row = t_to_servo_row(line)
+                if row:
+                    w.writerow(row)
+                    if row[1] == STATE_FAULT:
+                        raise RuntimeError("FAULT while standing (see console.log)")
+            elif line.startswith("ERROR"):
+                raise RuntimeError(line)
+        k = key_pressed()
+        if k:
+            return k.lower()
+
+
 def stage_run(port: str, a) -> Path:
     if a.mode == "play":
         gait_s = 202 / 50.0 / a.rate * a.loops
         desc = f"PLAY {a.rate} x{a.loops}: gait {gait_s:.1f} s, about {gait_s + 3:.1f} s with the ramps"
     else:
         desc = f"WALK vx={a.vx} m/s freq={a.freq} Hz clearance={a.clearance} m for {a.seconds} s, voltage stop {a.vstop or 6.5} V"
+    floor = a.place == "floor"
+    if floor:
+        desc += ", ON THE FLOOR (hand catching)"
     print(f"\n=== Stage 3: {a.model} {desc} ===")
     if a.vstop and a.vstop < 6.5:
+        if floor:
+            sys.exit("[run] --vstop below 6.5 V is for hanging tests only")
         print(f"[run] WARNING voltage stop lowered to {a.vstop} V: hanging tests only")
     if not a.yes:
-        ans = input("Robot hanging free (feet and tail touch nothing) and held by someone? Type yes to start: ")
+        q = ("Floor test: hold the robot in the air for INIT (legs move to the stance), then you put it down. "
+             "Type yes to start: " if floor else
+             "Robot hanging free (feet and tail touch nothing) and held by someone? Type yes to start: ")
+        ans = input(q)
         if ans.strip().lower() != "yes":
             sys.exit("[run] cancelled")
     out = DEPLOY_OUT / "sessions" / datetime.now().strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=False)
     log = (out / "console.log").open("w", encoding="utf-8", buffering=1)
-    (out / "test.txt").write_text(f"hanging_test {a.mode} model={a.model} build={a.build} {desc}\n", encoding="utf-8")
+    (out / "test.txt").write_text(f"hanging_test {a.mode} place={a.place} model={a.model} build={a.build} {desc}\n",
+                                  encoding="utf-8")
     fcsv = (out / "servo_telemetry.csv").open("w", encoding="utf-8", newline="")
     w = csv.writer(fcsv)
     w.writerow(SERVO_HEADER)
@@ -248,10 +289,19 @@ def stage_run(port: str, a) -> Path:
         else:
             b.send("TELEM 1")
             list(b.lines(0.3))
+            if floor:
+                k = hold_until_key(b, w, "[run] STAND (fixed stance). Put the robot on the floor, let go, keep your hands "
+                                         "close. Press Enter to WALK (any key during the walk stops it), q to cancel.")
+                if k == "q":
+                    raise RuntimeError("cancelled before WALK")
             b.send(f"WALK {a.vx} {a.freq}" + (f" {a.clearance}" if a.clearance else ""))
             t_walk = time.time()
             faulted = False
+            key_stop = False
             for line in b.lines(a.seconds):
+                if floor and key_pressed():
+                    key_stop = True
+                    break
                 if line.startswith("T "):
                     row = t_to_servo_row(line)
                     if row is None:
@@ -270,13 +320,17 @@ def stage_run(port: str, a) -> Path:
             if faulted:
                 result = f"FAULT after {time.time() - t_walk:.2f} s (see console.log)"
             else:
+                walked = time.time() - t_walk
                 b.send("STAND")
                 for line in b.lines(1.5):
                     if line.startswith("T "):
                         row = t_to_servo_row(line)
                         if row:
                             w.writerow(row)
-                result = f"WALK {a.seconds} s done, STAND"
+                result = (f"WALK stopped by key after {walked:.1f} s, STAND" if key_stop
+                          else f"WALK {a.seconds} s done, STAND")
+                if floor:
+                    hold_until_key(b, w, "\n[run] STAND. Hold the robot, then press any key: torque goes OFF (legs go limp).")
     except KeyboardInterrupt:
         result = "interrupted (Ctrl-C)"
     except RuntimeError as e:
@@ -290,6 +344,7 @@ def stage_run(port: str, a) -> Path:
         log.close()
     print(f"\n[run] {result}")
     print("[run] STOP sent: torque off")
+    print(f"[run] mirror replay: deploy\\viewer\\serve.py --version {MODELS[a.model]['robot']}, pick session {out.name}")
     return out
 
 
@@ -350,8 +405,11 @@ def main() -> None:
     ap.add_argument("--port")
     ap.add_argument("--rate", type=float, default=0.5, help="play: 0.05-1.0")
     ap.add_argument("--loops", type=int, default=1, choices=range(1, 6), help="play: gait repetitions")
-    ap.add_argument("--vx", type=float, default=0.05, help="walk: m/s")
-    ap.add_argument("--freq", type=float, help="walk: Hz (default v2ft 1.6, v2slow 1.0)")
+    ap.add_argument("--vx", type=float, help="walk: m/s (default 0.05; v3 0.045)")
+    ap.add_argument("--freq", type=float, help="walk: Hz (default v2ft 1.6, v2slow 1.0, v3 1.0)")
+    ap.add_argument("--place", choices=["hang", "floor"], default="hang",
+                    help="walk: hang = hanging free (default); floor = on the floor with someone catching by hand: STAND "
+                         "until Enter, any key stops the walk, torque stays on until a key after the walk")
     ap.add_argument("--seconds", type=float, default=6.0, help="walk: 1-30 s")
     # Swing-apex command. Default 0 = plain "WALK vx freq" (user 2026-12-14: real-robot tests must not rely on it; the next
     # model learns its foot lift without the command). The current students were trained with 0.01-0.035 m; simulated
@@ -361,8 +419,13 @@ def main() -> None:
     ap.add_argument("--session", type=Path, help="report: session folder (default newest)")
     ap.add_argument("--yes", action="store_true", help="skip the 'robot is hanging' question")
     a = ap.parse_args()
+    global DEPLOY_OUT
+    DEPLOY_OUT = ROOT / "outputs" / f"robot_v{MODELS[a.model]['robot']}" / "deploy"
     a.build = a.build or MODELS[a.model]["build"]
     a.freq = a.freq or MODELS[a.model]["freq"]
+    a.vx = a.vx or MODELS[a.model]["vx"]
+    if a.place == "floor" and a.mode != "walk":
+        sys.exit("--place floor needs --mode walk")
     if not 0.05 <= a.rate <= 1.0 or not 1 <= a.seconds <= 30 or (a.vstop and not 5.5 <= a.vstop <= 7.0):
         sys.exit("ranges: --rate 0.05-1.0, --seconds 1-30, --vstop 5.5-7.0")
 
