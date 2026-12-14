@@ -78,3 +78,4 @@ tools\isaacpy.cmd deploy\export\record_golden.py --headless --export <匯出資�
 - 匯出 `outputs/robot_v3/deploy/export_student_v3_20261215_015946_20261215_034722`：int8 與 fp32 動作差最大 0.030（關節目標 0.43°）；v3 訓練沒有抬腳範圍 → `CLEARANCE_MAX 0`（韌體拒絕非 0 的抬腳指令）。
 - `record_golden.py` 改成記錄策略實際看到的抬腳輸入（v3 是 0，env 內部的 `clearance_cmd` 是固定目標 0.02），否則韌體單元測試觀測誤差 0.02。新增 `--scenario`（v3 用 `flat_slow_v2`，含伺服速度上限）。
 - 標準答案 4 台以 0.045 m/s、1.0 Hz 走 4 秒：0.195–0.203 m、無跌倒；回放 202 幀。int8 模擬閉迴路：平地 88%、中等隨機化 84%，跌倒 0%。
+- **12-15 06:15 部署改用第 2 輪 student**（同樣的指令，`student_v3tightvx_20261215_042418`）：匯出 `export_student_v3tightvx_20261215_042418_20261215_061534`，int8 與 fp32 動作差最大 0.024（0.34°）；標準答案 4 台 0.200–0.212 m；回放 202 幀，關節擺幅 12–31°（腿）、78°／53°（尾巴）；韌體單元測試 ALL PASSED（int8 vs PyTorch 動作差最大 0.014），建置 `firmware_build/20261215_061558`。第 1 輪的匯出與韌體保留作備用（`hanging_test.py --model v3r1`）。

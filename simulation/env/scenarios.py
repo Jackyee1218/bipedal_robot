@@ -118,6 +118,14 @@ SCENARIOS.update({
     "gait_eval_slow_v2": {**_SLOW_CMD_V2, "dr": _SLOW_SERVO, "gait_var": _GAIT_VAR_V2},
     "dr_rough_gait_slow_train_v2": {**_SLOW_CMD_V2, "dr": {**_MODERATE_DR, "rough_terrain": _ROUGH_TRAIN_V2, **_SLOW_SERVO},
                                     "gait_var": _GAIT_VAR_V2},
+    # robot v3 (2026-12-15): the curriculum promotes a robot only after 80% of the commanded distance, so the v3 teacher
+    # (0.5x of the command on bumps) stayed on its start level 0-6 and hardly saw the evaluation level 9 (+-8 mm);
+    # start on every level 0-9 instead (a fall still moves a robot down)
+    "dr_rough_gait_slow_train_v3": {**_SLOW_CMD_V2, "dr": {**_MODERATE_DR, "rough_terrain": {**_ROUGH_TRAIN, "init_level_max": 9},
+                                                           **_SLOW_SERVO}, "gait_var": _GAIT_VAR_V2},
+    # evaluation only (2026-12-15): flat ground with the measured HD-1910 command latency (bench E1/E2: 20-35 ms,
+    # deploy/actuator_bench) instead of the 0 ms of flat_slow_v2, which is the easy edge of the 0-40 ms training range
+    "flat_delay_slow_v2": {**_SLOW_CMD_V2, "dr": {"action_delay_phys_steps": (4, 6), **_SLOW_SERVO}},
 })
 
 SINGLE_ITEM_PROBES: dict[str, dict] = {k: {"dr": {k: v}} for k, v in _MODERATE_DR.items()}

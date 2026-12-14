@@ -51,8 +51,10 @@ SERVO_IDS = list(range(1, 11))
 MODELS = {  # robot version, firmware build, default WALK command (inside the model's trained range)
     "v2ft": {"robot": 2, "build": "20261125_155757", "freq": 1.6, "vx": 0.05},
     "v2slow": {"robot": 2, "build": "20261213_224607", "freq": 1.0, "vx": 0.05},
-    # robot v3 student (2026-12-15): trained at 0.9-1.1 Hz, 0.03-0.055 m/s; build set after deploy/export + firmware
-    "v3": {"robot": 3, "build": "20261215_034906", "freq": 1.0, "vx": 0.045},
+    # robot v3 students (2026-12-15): trained at 0.9-1.1 Hz, 0.03-0.055 m/s.
+    # v3 = round 2 student_v3tightvx (best with the measured servo delay); v3r1 = round 1 student_v3 (fallback).
+    "v3": {"robot": 3, "build": "20261215_061558", "freq": 1.0, "vx": 0.045},
+    "v3r1": {"robot": 3, "build": "20261215_034906", "freq": 1.0, "vx": 0.045},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run

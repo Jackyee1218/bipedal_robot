@@ -656,6 +656,10 @@ class BipedWalkEnv(DirectRLEnv):
                 "Metrics/max_abs_lateral": summary["max_abs_lateral"].mean().item(),
                 "Metrics/torque_sat_frac": summary["torque_sat_frac"].mean().item(),
             })
+            if self.terrain_level is not None:  # logging only (2026-12-15): which bump heights the episodes ran on
+                lv = self.terrain_level[done_ids].float()
+                log["Metrics/terrain_level"] = lv.mean().item()
+                log["Metrics/terrain_level_top3_frac"] = (lv >= self.terrain.terrain_origins.shape[0] - 3).float().mean().item()
             self.extras["log"] = log
         for v in self._episode_sums.values():
             v[env_ids] = 0.0
