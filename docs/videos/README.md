@@ -55,3 +55,14 @@
 | [`generalization/stress_v1_01_delay_060ms.mp4`](robot_v2/generalization/stress_v1_01_delay_060ms.mp4) | v2 延遲 60 ms：46%／0%（不跌倒但走太快；v1 100%）→ 實機延遲要 ≤ 40 ms |
 | [`generalization/stress_v2_07_steps_up_10mm.mp4`](robot_v2/generalization/stress_v2_07_steps_up_10mm.mp4) | v2 上台階 10 mm：74%／5%（扣除出生點異常；v1 40%／20%） |
 | [`generalization/stress_v3_13_joint_offset_5deg.mp4`](robot_v2/generalization/stress_v3_13_joint_offset_5deg.mp4) | v2 關節零點偏差 5°：59%／10%（v1 39%／27%；實機仍要校正到 ±2°） |
+
+## robot v3（候選，6 段，共 11.9 MB）
+
+| 影片 | 內容 |
+|---|---|
+| [`control/exp2_iter3_distill_slipfix_v0.045_f1.0_eval_20261214.mp4`](robot_v3/control/exp2_iter3_distill_slipfix_v0.045_f1.0_eval_20261214.mp4) | v3 平地最終模型（第 3 輪蒸餾）0.045 m/s @ 1.0 Hz：固定集 100%／0%、推擠 100%、側向 0.024 m、腳距 16.2 mm、滑動 1.4 mm/s |
+| [`control/exp2_lean1_slipfix_v0.045_f1.0_eval_20261214.mp4`](robot_v3/control/exp2_lean1_slipfix_v0.045_f1.0_eval_20261214.mp4) | 對照：v3 老師 lean1 同一案例（機身 yaw 0.5°/s，最終模型 1.6°/s） |
+| [`control/issue_feet_slip_v0.045_f1.0.mp4`](robot_v3/control/issue_feet_slip_v0.045_f1.0.mp4) | 訓練問題：作廢第 2 輪 PPO 支撐腳滑動（下）vs 第 1 輪 PPO（上），腳部放慢 4 倍 |
+| [`control/issue_narrow_stance_v0.045_f1.0.mp4`](robot_v3/control/issue_narrow_stance_v0.045_f1.0.mp4) | 訓練問題：兩腳間距太窄（9.5 mm）→ 加腳距目標 16 mm |
+| [`control/issue_lateral_drift_v0.045_f1.0.mp4`](robot_v3/control/issue_lateral_drift_v0.045_f1.0.mp4) | 訓練問題：PPO 側漂 → 3 秒低通側向速度懲罰 |
+| [`control/issue_shuffle_v0.045_f1.0.mp4`](robot_v3/control/issue_shuffle_v0.045_f1.0.mp4) | 訓練問題：側向速度濾波 1 秒罰掉正常擺動，PPO 改成拖腳 → 改 3 秒 |
