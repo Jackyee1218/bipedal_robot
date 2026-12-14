@@ -56,6 +56,9 @@ def env_summary(env_cfg) -> dict:
         "gait_swing_start": env_cfg.gait_swing_start,
         "gait_swing_frac": env_cfg.gait_swing_frac,
         "contact_force_limit": env_cfg.contact_force_limit,
+        "scenario": env_cfg.scenario,
+        "clearance_target": env_cfg.clearance_target,
+        "actuator_velocity_limit": env_cfg.dr.actuator_velocity_limit,
         "fall_com_height": env_cfg.fall_com_height,
         "min_step_air_time": env_cfg.min_step_air_time,
         "seed": env_cfg.seed,
@@ -73,6 +76,10 @@ def make_env(cfg: PipelineCfg, num_envs: int, episode_s: float, seed: int, recor
     env_cfg.episode_length_s = episode_s
     env_cfg.record_episodes = record
     env_cfg.seed = seed
+    if cfg.scenario:
+        from simulation.env.scenarios import apply_scenario
+
+        apply_scenario(env_cfg, cfg.scenario)
     for k, v in {**cfg.env_overrides, **overrides}.items():
         setattr(env_cfg, k, v)
     for k, v in cfg.reward_overrides.items():

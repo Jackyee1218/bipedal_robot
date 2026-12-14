@@ -8,7 +8,7 @@ the walk tracker does not:
   overlap in x; ``touch`` = gap < 2 mm with the soles at about the same height (the feet can hit each other);
 * sole tilt: |roll| / |pitch| of the foot at touchdown, and |roll| of the feet while in contact (rocking on an edge);
 * swing apex: highest lift of the lowest sole corner over the other foot's lowest corner, per swing;
-* stance slip: horizontal speed of a sole centre that stays in contact;
+* stance slip: horizontal speed (world frame) of a sole centre that stays in contact; body yaw rate (gait wobble);
 * capture point xi = CoM + v_CoM * Tc (whole body, Tc = sqrt(z_CoM / g)) relative to the inner edge of the stance
   sole (+ = over the sole) in single support: at lift-off of the other foot, the minimum per single-support phase,
   and the fraction of single-support time with xi more than 10 mm outside.
@@ -67,7 +67,7 @@ class GaitQualityTracker:
         self.done = torch.zeros(n, dtype=torch.bool, device=dev)
         self.frames = z0()
         self.prev_contact = torch.zeros(n, 2, dtype=torch.bool, device=dev)
-        self.prev_center = z0(2, 3)
+        self.prev_center_w = z0(2, 3)
         # accumulators
         self.ov_frames, self.gap_sum, self.touch = z0(), z0(), z0()
         self.gap_min = torch.full((n,), 1.0, device=dev)
@@ -78,6 +78,8 @@ class GaitQualityTracker:
         self.apex_n, self.apex_sum, self.apex_sq = z0(), z0(), z0()
         self.apex_min = torch.full((n,), 1.0, device=dev)
         self.slip_frames, self.slip_sum = z0(), z0()
+        self.prev_heading = z0()
+        self.yaw_frames, self.yaw_sum = z0(), z0()
         self.ss_frames, self.ss_out = z0(), z0()
         self.lo_n, self.lo_sum = z0(), z0()
         self.lo_min = torch.full((n,), 1.0, device=dev)
@@ -113,7 +115,6 @@ class GaitQualityTracker:
         quat = d.body_link_quat_w.torch[:, self.foot_ids]  # [N, 2, 4]
         cw = pos.unsqueeze(2) + _quat_rotate(quat.unsqueeze(2).expand(-1, -1, 4, -1), self.corners.expand(self.n, -1, -1, -1))
         corners = to_head(cw)  # [N, 2, 4, 3]
-        center = to_head(pos + _quat_rotate(quat, self.center.expand(self.n, -1, -1)))  # [N, 2, 3]
         contact = env.foot_in_contact()  # [N, 2]
         td = env.first_contact  # touchdowns of this step [N, 2]
 
@@ -155,11 +156,20 @@ class GaitQualityTracker:
                                     self.apex_min)
         self.apex_cur = torch.where(td | reset_now.unsqueeze(1), torch.zeros_like(a), a)
 
-        # --- stance slip: sole centre speed while the foot stays in contact
+        # --- stance slip: sole centre speed while the foot stays in contact, from a WORLD-frame difference (the heading
+        # frame turns about the spawn point with the body yaw: a still foot d m away would move at d * yaw rate in it;
+        # before 2026-12-14 q_slip used it and read 14.5 instead of 1.4 mm/s, control/flat_pipeline/log_robot_v3.md #11)
+        center_w = pos + _quat_rotate(quat, self.center.expand(self.n, -1, -1))
         stay = contact & self.prev_contact & meas.unsqueeze(1)
-        v = (center[..., :2] - self.prev_center[..., :2]).norm(dim=-1) / self.dt
+        v = (center_w[..., :2] - self.prev_center_w[..., :2]).norm(dim=-1) / self.dt
         self.slip_frames += stay.float().sum(1)
         self.slip_sum += (v * stay).sum(1)
+        # --- body yaw rate (mean |d heading / dt|): the gait's yaw wobble
+        dh = torch.remainder(h - self.prev_heading + math.pi, 2 * math.pi) - math.pi
+        self.yaw_frames += meas.float()
+        self.yaw_sum += meas * dh.abs() / self.dt
+        self.prev_center_w = center_w.clone()
+        self.prev_heading = h.clone()
 
         # --- capture point in single support
         mass = self.mass
@@ -208,7 +218,6 @@ class GaitQualityTracker:
             self.tail_amp = torch.where(meas, torch.maximum(self.tail_amp, ex), self.tail_amp)
 
         self.prev_contact = contact.clone()
-        self.prev_center = center.clone()
         self.last = {"corners": corners, "contact": contact, "com": com_h, "xi": torch.stack(
             (com_h[:, 0] + vx * self.tc, xi_y), 1), "gap": torch.where(x_ov, gap, torch.nan), "margin":
             torch.where(single, margin, torch.nan), "roll": roll, "single": single}
@@ -231,6 +240,7 @@ class GaitQualityTracker:
             "q_apex_std": div(self.apex_sq, self.apex_n).sub(apex_mean.square()).clamp_min(0).sqrt(),
             "q_apex_min": torch.where(self.apex_n > 0, self.apex_min, nan),
             "q_slip": div(self.slip_sum, self.slip_frames),
+            "q_yaw_rate": div(self.yaw_sum, self.yaw_frames),
             "q_single_frac": div(self.ss_frames, self.walk_frames),
             "q_cp_out_frac": div(self.ss_out, self.ss_frames),
             "q_liftoff_margin": div(self.lo_sum, self.lo_n),
@@ -250,6 +260,8 @@ _MM = {"q_gap_mean", "q_gap_min", "q_apex_mean", "q_apex_std", "q_apex_min", "q_
        "q_liftoff_margin_min", "q_phase_min_margin"}
 _DEG = {"q_td_roll", "q_td_roll_max", "q_td_pitch", "q_contact_roll", "q_torso_roll_max", "q_tail_yaw_max"}
 _RAD_S = {"q_knee_vmax", "q_tail_vmax"}
+_DEG_S = {"q_yaw_rate"}
+_MM_S = {"q_slip"}
 
 
 def aggregate_quality(ep: dict[str, torch.Tensor], mask: torch.Tensor | None = None) -> dict:
@@ -262,9 +274,10 @@ def aggregate_quality(ep: dict[str, torch.Tensor], mask: torch.Tensor | None = N
         x = x[torch.isfinite(x)].float()
         if x.numel() == 0:
             continue
-        f = 1000.0 if (k in _MM or k == "q_slip") else (180.0 / math.pi if k in _DEG else (1.0 if k in _RAD_S else 100.0))
-        unit = ("mm" if k in _MM else "mm_s" if k == "q_slip" else "deg" if k in _DEG else "rad_s" if k in _RAD_S
-                else "pct")
+        f = 1000.0 if (k in _MM or k in _MM_S) else (180.0 / math.pi if (k in _DEG or k in _DEG_S) else
+                                                     (1.0 if k in _RAD_S else 100.0))
+        unit = ("mm" if k in _MM else "mm_s" if k in _MM_S else "deg" if k in _DEG else "deg_s" if k in _DEG_S
+                else "rad_s" if k in _RAD_S else "pct")
         q = torch.quantile(x, torch.tensor([0.1, 0.5, 0.9], device=x.device)) * f
         out[f"{k[2:]}_{unit}"] = {"p10": round(float(q[0]), 2), "median": round(float(q[1]), 2), "p90": round(float(q[2]), 2)}
     return out

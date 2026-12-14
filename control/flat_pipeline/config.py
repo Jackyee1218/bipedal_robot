@@ -12,6 +12,7 @@ selected by ``PipelineCfg.robot`` and only reaches the code through ``core/robot
 
 from __future__ import annotations
 
+import os
 from dataclasses import asdict, dataclass, field
 
 
@@ -73,6 +74,11 @@ class PPOCfg:
     critic_warmup_iters: int = 50
     """Iterations with the actor frozen so the fresh critic can fit the returns of the cloned policy
     before the policy gradient starts (otherwise random advantages destroy the BC initialisation)."""
+    init_std: float | None = None
+    """Exploration std set on the loaded actor before training [normalised action units]; None keeps the std stored in
+    the checkpoint (``ActorCfg.init_std`` = 0.2). Robot v3 uses 0.05 (= the DART / rollout noise): with 0.2 the
+    distilled v3 policies fell in 88-98 % of the warm-up episodes and collapsed to 100 % falls right after the actor
+    was unfrozen, so PPO relearned a gait almost from scratch (log_robot_v3.md, problem 10)."""
     learning_rate: float = 3e-4
     schedule: str = "adaptive"
     desired_kl: float = 0.01
@@ -133,6 +139,9 @@ class EvalCfg:
     video_speeds: tuple[float, ...] = (0.06, 0.10, 0.14)
     """Slow / medium / fast commands of the evaluation videos [m/s] (same as the rule-based videos)."""
     video_freq: float = 1.6
+    gait_quality: bool = False
+    """Add ``simulation/gait_quality.py`` metrics (foot gap, swing apex, sole tilt, servo margins) to ``stats.json``
+    (robot v3 profile; off keeps the robot v1 stats)."""
 
 
 @dataclass
@@ -145,6 +154,8 @@ class PipelineCfg:
     ppo: PPOCfg = field(default_factory=PPOCfg)
     filter: FilterCfg = field(default_factory=FilterCfg)
     eval: EvalCfg = field(default_factory=EvalCfg)
+    scenario: str | None = None
+    """Named scenario (``simulation/env/scenarios.py``) applied before ``env_overrides``; None = the 03 environment."""
     env_overrides: dict = field(default_factory=lambda: {
         # gait-clock reward window, measured on the robot v1 teacher (measure_gait.py, see README)
         "gait_swing_start": 0.05,  # iter0_gait_20261001_093020: P(air) > 0.5 for leg phase 0.05-0.50
@@ -162,5 +173,67 @@ class PipelineCfg:
     })
     """``RewardWeightsCfg`` weights changed for this robot (logic unchanged; see the README table)."""
 
+    def __post_init__(self):
+        """Robot-version profile (``CUSTOM_BIPED_VERSION``, same switch as ``core/robots/custom_biped.py``); version 1
+        keeps every default above, so the recorded robot v1 runs stay reproducible."""
+        version = int(os.environ.get("CUSTOM_BIPED_VERSION", "1"))
+        self.robot_version = version
+        if version >= 3:
+            apply_v3_profile(self)
+
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def apply_v3_profile(cfg: PipelineCfg) -> None:
+    """Robot v3 (2026-12-14): lean teacher, command range of ``decisions.md`` #39, rewards that keep the teacher's gait
+    qualities (20 mm swing apex, 20 mm foot gap, servo speed and torque margins). Values and their measurements: see the
+    README section "robot v3"."""
+    cfg.collect.teacher_params = "control/rule_based/params/robot_v3_lean1_best.json"
+    cfg.ppo.init_std = 0.05
+    cfg.ppo.learning_rate = 3e-5
+    cfg.scenario = "flat_slow_v2"  # 0.9-1.1 Hz, 0.03-0.055 m/s, servo speed cap 5.2 rad/s
+    cfg.env_overrides = {
+        # gait-clock reward window measured on the v3 teacher (measure_gait.py, README "robot v3")
+        "gait_swing_start": V3_GAIT_WINDOW[0],
+        "gait_swing_frac": V3_GAIT_WINDOW[1],
+        "clearance_target": 0.020,  # teacher apex 20 mm; reward only, not an input (decisions.md #37)
+        # the robot v1 width 0.1 m/s is four times the whole v3 speed range (0.025 m/s): track_vx was ~28 / 30 per episode
+        # whatever the speed error; teacher overshoot 0.006 m/s -> exp(-(0.006/0.03)^2) = 0.96
+        "sigma_vx": 0.03,
+        # PPO round 2 narrowed the stance to a 9.5 mm minimum sole gap (teacher 19.4, round 1 18.0) where the 10 mm target
+        # costs nothing; the v3 hardware widened the stance on purpose (robot v2 feet collided).
+        "feet_gap_target": 0.016,
+        "lateral_vel_tau": 3.0,
+    }
+    cfg.reward_overrides = {**cfg.reward_overrides, **V3_REWARDS}
+    cfg.eval.video_speeds = (0.03, 0.045, 0.055)
+    cfg.eval.video_freq = 1.0
+    cfg.eval.gait_quality = True
+
+
+V3_GAIT_WINDOW: tuple[float, float] = (0.025, 0.375)
+"""(gait_swing_start, gait_swing_frac) for robot v3: measure_gait.py on the lean teacher (iter0_gait_20261214_041513,
+both feet 0.025-0.400 of their leg phase)."""
+V3_REWARDS: dict = {
+    # teacher (iter0_collect_20261214_041642, DART noise 0.05) per 20 s episode with these weights: clearance +3.66 of 4.0,
+    # feet_gap 0, torque_over_rated -0.92, joint_vel_near_cap -0.16 (track_vx +27.9, gait_contact +38.0, torque -2.58).
+    # Scale: feet touching for a whole episode costs -10 (same order as alive), a joint 0.1 N m over rated half the time -10.
+    "clearance": 10.0,
+    # feet_gap: -50 with a 10 mm target until round 2; round 3 uses a 16 mm target (env_overrides) and -500. Per episode
+    # at 16 mm / -500 (iter9_collect_gapcheck_*): teacher -0.02, distill1 -0.10, distill2 (9.4 mm min gap) -5.0.
+    "feet_gap": -500.0,
+    # round 3 retry: the first round-3 PPO widened the stance (gap 9.4 -> 19.6 mm) but paid with lateral drift (p50 0.020 ->
+    # 0.064 m) and 6 % of the time over rated torque; per episode it gave up lateral -0.9, heading -0.6, over-rated -0.6 to
+    # save feet_gap 5.0. The policy cannot observe its lateral offset (see lateral_deviation above), so the drift is
+    # penalised through the observable 1 s filtered lateral velocity (control/sim2real obs_lateral). Per episode at -6000
+    # (iter9_collect_latcheck_*): teacher -2.75, distill2 -5.8, first ppo3 -9.7. torque_over_rated -10 -> -30: teacher -2.7,
+    # distill2 -5.1, first ppo3 -10.6.
+    "lateral_vel_avg": -20000.0,
+    "torque_over_rated": -30.0,
+    "joint_vel_near_cap": -5.0,
+    # added after PPO round 2 (2026-12-14): it slid / rocked the stance feet (q_slip 36 mm/s vs teacher 6) to cut torso roll,
+    # gaining ~1.2 (orientation +0.4, torque_over_rated +0.7). Per episode at -40: teacher -4.7, ppo1 -6.6, ppo2 -11.9.
+    "feet_slip": -40.0,
+}
+"""Robot v3 reward weights on top of the robot v1 overrides; set from the teacher's per-episode magnitudes."""

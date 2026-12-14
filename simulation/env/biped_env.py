@@ -395,7 +395,7 @@ class BipedWalkEnv(DirectRLEnv):
             torque_abs=torque_abs,
             torque_saturated=self.leg_saturated.any(-1),
         )
-        if self._gait_var_on:
+        if self._gait_var_on or self._clearance_on:
             self._step_gait_variation()
         return self.fell, time_out
 
@@ -406,6 +406,36 @@ class BipedWalkEnv(DirectRLEnv):
         if self._gait_var_on:
             in_swing = in_swing & (self.gait_freq > 0).unsqueeze(1)
         return (in_swing != self.foot_in_contact()).float().mean(-1)
+
+    def _sole_centres(self, z: float = 0.0) -> tuple[torch.Tensor, torch.Tensor]:
+        """World positions of the two sole centres (at height ``z`` in the foot frame) and their offsets from the foot-link
+        origins [m], shapes [N, 2, 3]."""
+        rb = self.rb
+        pos = self.robot.data.body_pos_w.torch[:, self._foot_body_ids]  # [N, 2, 3]
+        quat = self.robot.data.body_quat_w.torch[:, self._foot_body_ids]  # xyzw
+        off = torch.tensor([[0.0, rb.FOOT_LATERAL_OFFSET, z], [0.0, -rb.FOOT_LATERAL_OFFSET, z]], device=self.device)
+        xyz, qw = quat[..., :3], quat[..., 3:4]
+        t = 2.0 * torch.cross(xyz, off.expand_as(xyz), dim=-1)
+        r = off + qw * t + torch.cross(xyz, t, dim=-1)
+        return pos + r, r
+
+    def _feet_slip(self) -> torch.Tensor:
+        """Sum over feet in contact of the horizontal speed of the sole-bottom centre [m/s], shape [N] (sliding, pivoting and
+        rocking on a sole edge all count, like ``q_slip`` in simulation/gait_quality.py)."""
+        _, r = self._sole_centres(-self.rb.ANKLE_HEIGHT)
+        v = self.robot.data.body_link_lin_vel_w.torch[:, self._foot_body_ids]
+        w = self.robot.data.body_link_ang_vel_w.torch[:, self._foot_body_ids]
+        vc = v + torch.cross(w, r, dim=-1)
+        return (vc[..., :2].norm(dim=-1) * self.foot_in_contact().float()).sum(-1)
+
+    def _feet_gap(self) -> torch.Tensor:
+        """Lateral gap between the two sole boxes in the frame of the base heading [m], shape [N] (negative = overlap)."""
+        rb = self.rb
+        centre, _ = self._sole_centres()
+        yaw = self.robot.data.heading_w.torch
+        d = centre[:, 0, :2] - centre[:, 1, :2]
+        lateral = -torch.sin(yaw) * d[:, 0] + torch.cos(yaw) * d[:, 1]
+        return lateral - rb.FOOT_WIDTH
 
     def _get_rewards(self) -> torch.Tensor:
         c, w = self.cfg, self.cfg.rewards
@@ -434,6 +464,15 @@ class BipedWalkEnv(DirectRLEnv):
             a = self.step_dt / (self.cfg.lateral_vel_tau + self.step_dt)
             self._vy_avg = self._vy_avg + a * (v[:, 1] - self._vy_avg)
             terms["lateral_vel_avg"] = torch.square(self._vy_avg)
+        if w.feet_gap != 0.0:  # robot v3: soles closer than feet_gap_target (only computed when weighted)
+            terms["feet_gap"] = (c.feet_gap_target - self._feet_gap()).clamp_min(0)
+        if w.feet_slip != 0.0:  # robot v3 round 2: stance feet sliding / pivoting
+            terms["feet_slip"] = self._feet_slip()
+        if w.torque_over_rated != 0.0:
+            terms["torque_over_rated"] = (self.leg_torque.abs() - c.rated_torque).clamp_min(0).sum(-1)
+        if w.joint_vel_near_cap != 0.0:
+            cap = c.dr.actuator_velocity_limit or self.rb.LEG_VELOCITY_LIMIT
+            terms["joint_vel_near_cap"] = (self.leg_vel.abs() / cap - 0.8).clamp_min(0).sum(-1)
         reward = torch.zeros_like(self.cmd_vx)
         for k, val in terms.items():
             r = getattr(w, k) * val * self.step_dt
@@ -446,10 +485,12 @@ class BipedWalkEnv(DirectRLEnv):
         gv, n, dev = self.cfg.gait_var, self.num_envs, self.device
         self._gait_var_on = (gv.resample_interval_s is not None or gv.zero_speed_prob > 0 or gv.stand_prob > 0
                              or gv.clearance_range is not None)
-        self._clearance_on = gv.clearance_range is not None
+        self._clearance_on = gv.clearance_range is not None or self.cfg.clearance_target is not None
         self._phase_acc = torch.zeros(n, device=dev) if gv.resample_interval_s is not None else None
         self._next_resample = torch.full((n,), float("inf"), device=dev)
         self.clearance_cmd = torch.zeros(n, device=dev)
+        if gv.clearance_range is None and self.cfg.clearance_target is not None:
+            self.clearance_cmd[:] = self.cfg.clearance_target
         self._swing_apex = torch.zeros(n, 2, device=dev)
         self._vy_avg = torch.zeros(n, device=dev)
         self._foot_body_ids = [self.robot.find_bodies(nm)[0][0] for nm in self.rb.FOOT_BODY_NAMES]
@@ -636,9 +677,12 @@ class BipedWalkEnv(DirectRLEnv):
 
         if self._gait_var_on:
             self._sample_commands(env_ids)
-            self._phase_acc[env_ids] = 0.0
+            if self._phase_acc is not None:
+                self._phase_acc[env_ids] = 0.0
             self._swing_apex[env_ids] = 0.0
         else:
+            if self._clearance_on:
+                self._swing_apex[env_ids] = 0.0
             self.cmd_vx[env_ids] = uniform(self.cfg.cmd_vx_range)
             self.gait_freq[env_ids] = uniform(self.cfg.gait_freq_range)
         self.phase0[env_ids] = torch.rand(n, device=dev) if self.cfg.init_phase_random else 0.0

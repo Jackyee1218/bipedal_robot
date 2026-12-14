@@ -56,6 +56,17 @@ class RewardWeightsCfg:
     clearance: float = 0.0
     """per touchdown exp(-((swing apex - commanded clearance) / sigma)^2); used only with ``gait_var.clearance_range``
     (control/sim2real). 0 keeps the 03 reward."""
+    feet_gap: float = 0.0
+    """max(feet_gap_target - lateral gap between the two soles, 0) [m] (robot v3: keep the teacher's stance width, the robot
+    v2 student stepped onto its own foot). Only computed when weighted; 0 keeps the 03 reward."""
+    feet_slip: float = 0.0
+    """Sum over feet in contact of the sole-centre horizontal speed [m/s] (robot v3: PPO round 2 learned to slide / pivot the
+    stance foot, 36 mm/s vs the teacher's 6 mm/s; only computed when weighted)."""
+    torque_over_rated: float = 0.0
+    """sum over joints of max(|tau| - rated_torque, 0) [N m] (robot v3: servo heating). Only computed when weighted."""
+    joint_vel_near_cap: float = 0.0
+    """sum over joints of max(|qd| / cap - 0.8, 0) (cap = ``dr.actuator_velocity_limit`` or the robot's velocity limit;
+    robot v3: margin for a sagging supply). Only computed when weighted."""
     gait_contact: float = 2.0
     """mean over feet of [contact state == clock schedule] (in the air inside the foot's swing window of the
     gait clock, on the ground outside it); added 2026-09-22 (user decision) because PPO drifted away from
@@ -238,6 +249,13 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     gait_swing_frac: float = 0.2
     """Length of the expected swing window [cycles]."""
     contact_force_limit: float | None = None
+    clearance_target: float | None = None
+    """Fixed swing-apex target of the ``clearance`` reward [m] (robot v3, ``decisions.md`` #37: the clearance is not a policy
+    input). None keeps the 03 behaviour; ``gait_var.clearance_range`` (sampled targets) takes precedence when set."""
+    feet_gap_target: float = 0.010
+    """[m] lateral sole gap below which the ``feet_gap`` term penalises."""
+    rated_torque: float = 0.294
+    """[N m] continuous torque of the HD-1910-C001 servo (``torque_over_rated`` term)."""
 
     # -- sim-to-real randomisation (control/sim2real; all off by default) --
     scenario: str = "flat_v1"

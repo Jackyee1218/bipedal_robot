@@ -235,7 +235,7 @@ def main():
                      "quality": {k: v["median"] for k, v in qa.items()}})
     (out_dir / "review.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     cols = [("gap_min_mm", "最小腳距 mm"), ("touch_frac_pct", "腳碰腳 %"), ("td_roll_deg", "著地 roll °"),
-            ("contact_roll_deg", "支撐 roll °"), ("apex_mean_mm", "抬腳 mm"), ("slip_mm_s", "滑移 mm/s"),
+            ("contact_roll_deg", "支撐 roll °"), ("apex_mean_mm", "抬腳 mm"), ("slip_mm_s", "滑移 mm/s"), ("yaw_rate_deg_s", "機身 yaw °/s"),
             ("liftoff_margin_mm", "抬腳時 ξ mm"), ("phase_min_margin_mm", "單腳最差 ξ mm"), ("cp_out_frac_pct", "ξ 出界 >10mm %"),
             ("torso_roll_max_deg", "軀幹側傾 °"), ("tail_yaw_max_deg", "尾巴擺幅 °"), ("knee_vmax_rad_s", "膝最快 rad/s"),
             ("tail_vmax_rad_s", "尾巴最快 rad/s"), ("fast_frac_pct", "接近速度上限 %"), ("over_rated_frac_pct", "超過額定扭矩 %")]

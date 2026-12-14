@@ -20,7 +20,7 @@ Gait-quality terms (robot v3 onward, backlog #31; ``simulation/gait_quality.py``
     - w_flat * clip(touchdown |roll| / 3 deg, 0, 3)                                               flat landing
     - w_lift * clip(|swing apex - lift_target| / 5 mm, 0, 3)                                      fixed lift
     - w_cp * (clip(cp_out_frac / 0.1, 0, 3) + clip(-liftoff margin / 5 mm, 0, 3))                 capture point
-    - w_slip * clip(stance slip / 20 mm/s, 0, 3)
+    - w_slip * clip(stance slip / 20 mm/s, 0, 3)  (q_slip is world-frame since 2026-12-14; the v3 CEM runs before that read 3-10x higher)
     - w_fast * clip(fast_frac / 0.10, 0, 3)          any joint above 80 % of the servo speed cap (knee, tail)
     - w_torque * clip(over_rated_frac / 0.25, 0, 3)   any joint above the rated torque
 
