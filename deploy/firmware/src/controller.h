@@ -63,6 +63,7 @@ typedef struct {
     float stand_ramp_s;          /* WALK -> STAND blend */
     float walk_start_deg_s;      /* target rate limit at WALK entry, 0 disables it */
     uint32_t walk_start_ticks;
+    uint32_t walk_rate_ramp_ticks; /* smooth transition between the two positive limits */
     float walk_target_deg_s;     /* target rate limit for the rest of WALK, 0 disables it */
     float tilt_limit_deg;        /* fall test, as in simulation (40 deg) */
     float v_min_stop;            /* [V] */
@@ -88,6 +89,7 @@ typedef struct {
     float last_action[NUM_JOINTS];
     float cmd_vx, gait_freq, clearance;
     float phase, target_heading;
+    bool walk_zero_heading_error; /* option for the current WALK command */
     int track_bad, sensor_bad;
     obs_history hist;
     float obs[OBS_DIM];
@@ -100,7 +102,7 @@ void ctl_default_params(ctl_params *p);
 void ctl_init(controller *c);
 /* Commands (applied at the next ctl_step). Return false with a reason if not allowed in the current state. */
 bool ctl_cmd_init(controller *c, const char **why);
-bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, const char **why);
+bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, bool zero_heading_error, const char **why);
 bool ctl_cmd_set(controller *c, float vx, float freq, const char **why); /* change the command while walking */
 bool ctl_cmd_stand(controller *c, const char **why);
 void ctl_cmd_stop(controller *c);

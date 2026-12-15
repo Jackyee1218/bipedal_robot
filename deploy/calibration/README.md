@@ -36,6 +36,6 @@
 
 ## `robot_v3.json`（2026-12-15）
 
-從 `robot_v2.json` 複製：robot v3 是 v2 的機身換上 v3 腳掌（往外 8 mm）和尾端配重，伺服、ID、方向、擺臂都沒變，所以 v2 的量測仍適用。換腳掌後用 `joint_probe.py`（或 `deploy/field_tests/v3_test.cmd` 第 2 項）確認 ID／方向，並在零點姿勢確認腳踝零點（腳底平貼）。deploy 工具用 `CUSTOM_BIPED_VERSION=3` 時讀這個檔案。
+從 `robot_v2.json` 複製：robot v3 是 v2 的機身換上 v3 腳掌（往外 8 mm）和尾端配重，伺服、ID、方向、擺臂都沒變，所以 v2 的量測仍適用。換腳掌後設定 `CUSTOM_BIPED_VERSION=3`，再用上方的 `joint_probe.py` 指令確認 ID／方向，並在零點姿勢確認腳踝零點（腳底平貼）。
 
 `robot_v3_mpu6050.h` 記錄實機外接 MPU6050 的機身軸向，機身分量為 `(-sensorX, sensorY, -sensorZ)`。建置時用 `-DMPU6050_CALIBRATION_HEADER=deploy/calibration/robot_v3_mpu6050.h` 選用。量測與驗證見 [`deploy/test_log.md`](../test_log.md)。

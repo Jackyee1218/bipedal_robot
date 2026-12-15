@@ -13,6 +13,9 @@
 #ifndef WALK_START_TICKS
 #define WALK_START_TICKS 25
 #endif
+#ifndef WALK_RATE_RAMP_TICKS
+#define WALK_RATE_RAMP_TICKS 0
+#endif
 #ifndef WALK_MAX_DEG_S
 #define WALK_MAX_DEG_S 0
 #endif
@@ -23,6 +26,7 @@ void ctl_default_params(ctl_params *p) {
     p->stand_ramp_s = 0.5f;
     p->walk_start_deg_s = WALK_START_MAX_DEG_S;
     p->walk_start_ticks = WALK_START_TICKS;
+    p->walk_rate_ramp_ticks = WALK_RATE_RAMP_TICKS;
     p->walk_target_deg_s = WALK_MAX_DEG_S;
     p->tilt_limit_deg = 40.0f;
     p->v_min_stop = 6.5f;
@@ -73,11 +77,12 @@ static bool check_cmd(const controller *c, float vx, float freq, const char **wh
     return true;
 }
 
-bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, const char **why) {
+bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, bool zero_heading_error, const char **why) {
     if (c->state != ST_STAND) { *why = "WALK only from STAND"; return false; }
     if (!check_cmd(c, vx, freq, why)) return false;
     if (!(clearance >= 0.0f && clearance <= CLEARANCE_MAX)) { *why = "clearance outside 0..CLEARANCE_MAX"; return false; }
     c->pend_vx = vx; c->pend_freq = freq; c->pend_clr = clearance;
+    c->walk_zero_heading_error = zero_heading_error;
     c->pending_walk = true;
     return true;
 }
@@ -119,6 +124,18 @@ static float smoothstep(float x) {
     return x * x * (3.0f - 2.0f * x);
 }
 
+static float walk_rate_limit(const controller *c) {
+    const ctl_params *p = &c->p;
+    if (c->ticks_in_state < p->walk_start_ticks) return p->walk_start_deg_s;
+    const uint32_t elapsed = c->ticks_in_state - p->walk_start_ticks;
+    /* Zero represents an unlimited rate, so it cannot be interpolated. */
+    if (elapsed >= p->walk_rate_ramp_ticks || p->walk_start_deg_s <= 0.0f || p->walk_target_deg_s <= 0.0f) {
+        return p->walk_target_deg_s;
+    }
+    const float blend = smoothstep((float)elapsed / (float)p->walk_rate_ramp_ticks);
+    return p->walk_start_deg_s + blend * (p->walk_target_deg_s - p->walk_start_deg_s);
+}
+
 /* stand / walk observation of this period (also used to keep the history warm while standing) */
 static void build_obs(controller *c, const ctl_sensors *s, bool walking) {
     obs_input in;
@@ -126,7 +143,7 @@ static void build_obs(controller *c, const ctl_sensors *s, bool walking) {
     memcpy(in.gravity, s->gravity, sizeof(in.gravity));
     in.cmd_vx = walking ? c->cmd_vx : 0.0f;
     in.gait_freq = walking ? c->gait_freq : 0.0f;
-    in.heading_error = walking ? wrap_angle(c->target_heading - s->heading) : 0.0f;
+    in.heading_error = walking && !c->walk_zero_heading_error ? wrap_angle(c->target_heading - s->heading) : 0.0f;
     for (int j = 0; j < NUM_JOINTS; ++j) {
         in.joint_pos_rel[j] = s->q[j] - DEFAULT_POS[j];
         in.joint_vel[j] = s->qd[j];
@@ -243,7 +260,7 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
             break;
         }
         memcpy(c->raw_action, a, sizeof(a));
-        const float rate = c->ticks_in_state < c->p.walk_start_ticks ? c->p.walk_start_deg_s : c->p.walk_target_deg_s;
+        const float rate = walk_rate_limit(c);
         const float max_step = rate * DEG * fminf(dt, CONTROL_DT_S);
         for (int j = 0; j < NUM_JOINTS; ++j) {
             const float ac = fminf(fmaxf(a[j], -ACTION_CLIP), ACTION_CLIP);

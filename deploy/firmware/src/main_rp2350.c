@@ -7,7 +7,7 @@
  * USB CDC console. Everything robot-specific comes from the generated robot_config.h.
  *
  * USB commands (one per line):
- *   PING | STATUS | TELEM 0|1 | INIT | WALK <vx> <freq> [clearance] | SET <vx> <freq> | STAND | STOP (also ESC / Ctrl-C)
+ *   PING | STATUS | TELEM 0|1 | INIT | WALK <vx> <freq> [clearance] [ZERO_HEADING] | SET <vx> <freq> | STAND | STOP
  *   BENCH (policy self-test + timing, OFF only) | BUSTEST <rounds> (read timing, OFF only) | IMUCAL (gyro bias, OFF / STAND)
  *   SCAN [max_id] (read-only bus scan of IDs 0..max_id, default 253, OFF only)
  *   ALIGN (redo the turn alignment, OFF only)
@@ -347,11 +347,11 @@ static void apply(const ctl_output *o, const ctl_sensors *s) {
 static void print_status(const ctl_sensors *s) {
     printf("STATUS %s state=%s fault=%s joint=%d torque=%d calib_verified=%d imu=%d sync_read=%d aligned=%d "
            "loop_us=%lu bus_us=%lu ctl_us=%lu bus_fail=%u vmin=%.1f tmax=%d policy=%s imu_chip=%s "
-           "walk_start_deg_s=%.1f walk_start_ticks=%lu walk_target_deg_s=%.1f\n",
+           "walk_start_deg_s=%.1f walk_start_ticks=%lu walk_rate_ramp_ticks=%lu walk_target_deg_s=%.1f\n",
            FW_VERSION, ctl_state_name(ctl.state), ctl_fault_name(ctl.fault), ctl.fault_joint, torque_on, CALIB_VERIFIED,
            imu_ready, use_sync_read, jmap.aligned, (unsigned long)loop_us, (unsigned long)bus_us, (unsigned long)ctl_us,
            bus_fail_total, s->v_min, s->temp_max, policy_kind(), IMU_CHIP_NAME, ctl.p.walk_start_deg_s,
-           (unsigned long)ctl.p.walk_start_ticks, ctl.p.walk_target_deg_s);
+           (unsigned long)ctl.p.walk_start_ticks, (unsigned long)ctl.p.walk_rate_ramp_ticks, ctl.p.walk_target_deg_s);
     printf("POSE");
     for (int j = 0; j < NUM_JOINTS; ++j) printf(" %s=%d/%.1fdeg", JOINT_NAMES[j], (int)fb[j].position, s->q[j] * 57.2958f);
     printf("\nMODEL %s vx=0..%.3f freq=%.2f..%.2f clearance<=%.3f build=%s playback=%d\n", POLICY_NAME, ctl.p.cmd_vx_max,
@@ -794,10 +794,15 @@ static void dispatch(char *line, const ctl_sensors *s) {
         printf(ctl_cmd_set(&ctl, strtof(argv[1], NULL), strtof(argv[2], NULL), &why) ? "ACK SET\n" : "ERROR SET %s\n", why);
         return;
     }
-    if (!strcmp(c, "WALK") && (argc == 3 || argc == 4)) {
-        const float clr = argc == 4 ? strtof(argv[3], NULL) : 0.0f;
-        printf(ctl_cmd_walk(&ctl, strtof(argv[1], NULL), strtof(argv[2], NULL), clr, &why) ? "ACK WALK\n" : "ERROR WALK %s\n",
-               why);
+    if (!strcmp(c, "WALK")) {
+        const bool zero_heading_error = argc >= 4 && !strcmp(argv[argc - 1], "ZERO_HEADING");
+        argc -= zero_heading_error;
+        if (argc != 3 && argc != 4) { puts("ERROR WALK usage: WALK <vx> <freq> [clearance] [ZERO_HEADING]"); return; }
+        char *end = NULL;
+        const float clr = argc == 4 ? strtof(argv[3], &end) : 0.0f;
+        if (argc == 4 && (end == argv[3] || *end)) { puts("ERROR WALK invalid clearance"); return; }
+        printf(ctl_cmd_walk(&ctl, strtof(argv[1], NULL), strtof(argv[2], NULL), clr, zero_heading_error, &why)
+                   ? "ACK WALK\n" : "ERROR WALK %s\n", why);
         return;
     }
     if (!strcmp(c, "PLAY") && (argc == 2 || argc == 3)) {
@@ -943,6 +948,7 @@ int main(void) {
         }
 
         sense(&s, dt);
+        const ctl_state previous_state = ctl.state;
         const uint64_t t1 = time_us_64();
         ctl_step(&ctl, &s, dt, &o);
         ctl_us = (uint32_t)(time_us_64() - t1);
@@ -952,6 +958,9 @@ int main(void) {
             if (++overrun_count >= OVERRUN_TICKS) ctl_host_fault(&ctl, FAULT_OVERRUN);
         } else overrun_count = 0;
         if (time_us_64() > next + PERIOD_US) next = time_us_64(); /* do not try to catch up after a long command */
+        if (usb && previous_state != ST_WALK && ctl.state == ST_WALK) {
+            printf("WALK_HEADING target_rad=%.4f zero_error=%d\n", ctl.target_heading, ctl.walk_zero_heading_error);
+        }
         if (telemetry && usb) telemetry_line(&s, &o);
     }
 }

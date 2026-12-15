@@ -22,7 +22,8 @@ rebuild it once the v2ft student is back (deploy/export, deploy/firmware/build_f
 Older v2slow build 20261125_155809 (export 20261124_193736) is the same firmware source.
 PLAY 0.5 1 = 1.5 s ramp + 8.1 s gait + 1.5 s ramp. INIT can take 11 s (tail hanging at -75 deg); we poll STATUS.
 Safety: the robot must hang free and be held; STOP at the end switches torque off (legs and tail drop). Any byte sent
-during PLAY aborts it with torque off, so nothing is sent until "PLAY done". --vstop below 6.5 V: hanging only.
+during PLAY aborts it with torque off, so nothing is sent until "PLAY done". On the floor, --vstop below 6.5 V requires
+--tethered-floor. An explicit voltage stop setting is restored to 6.5 V after STOP.
 Units: volt_raw 0.1 V; current_raw x 6.5 mA is the HLS-series factor, NOT verified for the HD-1910 (backlog #21, E4).
 Output: outputs/robot_v2/deploy/sessions/<time>/ console.log, servo_telemetry.csv (per tick, per servo), report.md.
 """
@@ -133,6 +134,7 @@ def stage_check(port: str, build: str) -> dict:
             m = re.search(r"state=(\S+) fault=(\S+)", line)
             info["state"], info["fault"] = (m.group(1), m.group(2)) if m else ("?", "?")
             info["fw"] = " ".join(line.split()[1:3])
+            info["io_status"] = re.findall(r"\b(?:torque|imu|imu_chip|sync_read|aligned)=\S+", line)
         if line.startswith("MODEL"):
             info["model"] = line.split()[1]
             m = re.search(r"build=(\S+)", line)
@@ -146,6 +148,8 @@ def stage_check(port: str, build: str) -> dict:
     print(f"firmware : {info.get('fw', '?')}  build={info['build']}  (want {build})")
     print(f"model    : {info['model']}  playback={'yes' if info['playback'] else 'no/unknown'}")
     print(f"state    : {info.get('state', '?')}  fault={info.get('fault', '?')}")
+    if info.get("io_status"):
+        print("status   : " + "  ".join(info["io_status"]))
     print("\n| ID | joint | voltage V | temp C |\n|---|---|---|---|")
     for sid, name in zip(SERVO_IDS, JOINTS):
         v = info["servos"].get(sid)
@@ -162,7 +166,10 @@ def stage_check(port: str, build: str) -> dict:
         print(f"[check] servos OK: 10/10, voltage {min(volts):.1f}-{max(volts):.1f} V")
         if min(volts) < V_WARN:
             print(f"[check] WARNING idle voltage {min(volts):.1f} V < {V_WARN} V: supply is weak")
-    print(f"[check] firmware {'OK' if info['build_ok'] else 'NEEDS FLASH'}")
+    if info["build"] is None:
+        print("[check] firmware UNKNOWN (no build reported)")
+    else:
+        print(f"[check] firmware {'OK' if info['build_ok'] else 'NEEDS FLASH'}")
     return info
 
 
@@ -247,14 +254,15 @@ def stage_run(port: str, a) -> Path:
         desc = f"PLAY {a.rate} x{a.loops}: gait {gait_s:.1f} s, about {gait_s + 3:.1f} s with the ramps"
     else:
         desc = f"WALK vx={a.vx} m/s freq={a.freq} Hz clearance={a.clearance} m for {a.seconds} s, voltage stop {a.vstop or 6.5} V"
+        if a.zero_heading_error:
+            desc += ", heading_error=0"
     floor = a.place == "floor"
     if floor:
         desc += ", ON THE FLOOR (hand catching)"
     print(f"\n=== Stage 3: {a.model} {desc} ===")
-    if a.vstop and a.vstop < 6.5:
-        if floor:
-            sys.exit("[run] --vstop below 6.5 V is for hanging tests only")
-        print(f"[run] WARNING voltage stop lowered to {a.vstop} V: hanging tests only")
+    if a.vstop is not None and a.vstop < 6.5:
+        setup = "floor with a safety tether" if floor else "hanging free"
+        print(f"[run] Voltage stop set to {a.vstop} V for this test ({setup})")
     if not a.yes:
         q = ("Floor test: hold the robot in the air for INIT (legs move to the stance), then you put it down. "
              "Type yes to start: " if floor else
@@ -300,7 +308,12 @@ def stage_run(port: str, a) -> Path:
                                          "close. Press Enter to WALK (any key during the walk stops it), q to cancel.")
                 if k == "q":
                     raise RuntimeError("cancelled before WALK")
-            b.send(f"WALK {a.vx} {a.freq}" + (f" {a.clearance}" if a.clearance else ""))
+            walk_cmd = f"WALK {a.vx} {a.freq}"
+            if a.clearance:
+                walk_cmd += f" {a.clearance}"
+            if a.zero_heading_error:
+                walk_cmd += " ZERO_HEADING"
+            b.send(walk_cmd)
             t_walk = time.time()
             faulted = False
             key_stop = False
@@ -342,12 +355,19 @@ def stage_run(port: str, a) -> Path:
     except RuntimeError as e:
         result = f"stopped: {e}"
     finally:
-        b.send("STOP")
-        list(b.lines(0.5))
-        b.close()
-        fcsv.close()
-        log.write(f"{time.time():.3f} ## RESULT {result}\n")
-        log.close()
+        try:
+            b.send("STOP")
+            list(b.lines(0.5))
+            if a.vstop is not None:
+                replies = b.ask("VSTOP 6.5", "ACK VSTOP 6.50", 2.0)
+                if not any(line.startswith("ACK VSTOP 6.50") for line in replies):
+                    raise RuntimeError("Could not verify restoration of the 6.5 V voltage stop. Restart the board.")
+                print("[run] Voltage stop restored to 6.5 V")
+        finally:
+            b.close()
+            fcsv.close()
+            log.write(f"{time.time():.3f} ## RESULT {result}\n")
+            log.close()
     print(f"\n[run] {result}")
     print("[run] STOP sent: torque off")
     print(f"[run] mirror replay: deploy\\viewer\\serve.py --version {MODELS[a.model]['robot']}, pick session {out.name}")
@@ -422,12 +442,14 @@ def main() -> None:
     ap.add_argument("--place", choices=["hang", "floor"], default="hang",
                     help="walk: hang = hanging free (default); floor = on the floor with someone catching by hand: STAND "
                          "until Enter, any key stops the walk, torque stays on until a key after the walk")
+    ap.add_argument("--tethered-floor", action="store_true", help="allow a lower voltage stop for a tethered floor walk")
     ap.add_argument("--seconds", type=float, default=6.0, help="walk: 1-30 s")
     # Swing-apex command. Default 0 = plain "WALK vx freq" (user 2026-12-14: real-robot tests must not rely on it; the next
     # model learns its foot lift without the command). The current students were trained with 0.01-0.035 m; simulated
     # v2slow at 0.05 m/s, 1.0 Hz: soles touch in 18% of walking frames with 0, 0% with 0.035 (deploy/viewer/README.md).
     ap.add_argument("--clearance", type=float, default=0.0, help="walk: swing apex command 0-0.035 m (default 0: not sent)")
     ap.add_argument("--vstop", type=float, help="voltage stop 5.5-7.0 V (firmware default 6.5 V)")
+    ap.add_argument("--zero-heading-error", action="store_true", help="feed zero heading error to the policy for this WALK")
     ap.add_argument("--session", type=Path, help="report: session folder (default newest)")
     ap.add_argument("--yes", action="store_true", help="skip the 'robot is hanging' question")
     a = ap.parse_args()
@@ -437,9 +459,15 @@ def main() -> None:
     a.freq = a.freq or MODELS[a.model]["freq"]
     a.vx = a.vx or MODELS[a.model]["vx"]
     if a.place == "floor" and a.mode != "walk":
-        sys.exit("--place floor needs --mode walk")
-    if not 0.05 <= a.rate <= 1.0 or not 1 <= a.seconds <= 30 or (a.vstop and not 5.5 <= a.vstop <= 7.0):
-        sys.exit("ranges: --rate 0.05-1.0, --seconds 1-30, --vstop 5.5-7.0")
+        ap.error("--place floor needs --mode walk")
+    if a.zero_heading_error and a.mode != "walk":
+        ap.error("--zero-heading-error needs --mode walk")
+    if a.tethered_floor and a.place != "floor":
+        ap.error("--tethered-floor needs --place floor")
+    if not 0.05 <= a.rate <= 1.0 or not 1 <= a.seconds <= 30 or (a.vstop is not None and not 5.5 <= a.vstop <= 7.0):
+        ap.error("ranges: --rate 0.05-1.0, --seconds 1-30, --vstop 5.5-7.0")
+    if a.place == "floor" and a.vstop is not None and a.vstop < 6.5 and not a.tethered_floor:
+        ap.error("--vstop below 6.5 V on the floor needs --tethered-floor")
 
     if a.stage == "report":
         s = a.session or max((p.parent for p in (DEPLOY_OUT / "sessions").glob("*/servo_telemetry.csv")),

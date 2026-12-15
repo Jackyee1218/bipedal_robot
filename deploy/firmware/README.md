@@ -42,6 +42,8 @@
 PC 端用 [`deploy/host/robot_cli.py`](../host/README.md) 送指令並記錄遙測（`T` 行 85 欄，表頭見程式開頭的 `HEADER`）；懸空測試用 [`deploy/field_tests/hanging_test`](../field_tests/README.md)。
 `STATUS` 的 `MODEL` 行顯示模型名稱、指令範圍、`build=`（建置資料夾名稱）與 `playback=`（是否含 `playback.h`）。
 
+可在 `WALK <vx> <freq> [clearance]` 行尾加上 `ZERO_HEADING`。該次 `WALK` 的策略航向誤差輸入固定為 0，實測航向、角速度與目標航向照常計算。下次 `WALK` 的航向修正預設開啟。進入 `WALK` 時，`WALK_HEADING` 行會記錄起步目標航向 `target_rad` 及 `zero_error=0|1`，不改變 `T` 行的欄位順序。
+
 ## 建置
 
 ```bash
@@ -58,12 +60,12 @@ bash deploy/firmware/build_firmware.sh "" -DALLOW_UNVERIFIED_CALIB=ON   # 台架
 CUSTOM_BIPED_VERSION=3 bash deploy/firmware/build_firmware.sh \
   outputs/robot_v3/deploy/export_student_v3swing_20261215_123828_20261215_144511 \
   -DUSE_MPU6050=ON -DMPU6050_CALIBRATION_HEADER=deploy/calibration/robot_v3_mpu6050.h \
-  -DWALK_START_MAX_DEG_S=60 -DWALK_START_TICKS=25 -DWALK_MAX_DEG_S=300
+  -DWALK_START_MAX_DEG_S=60 -DWALK_START_TICKS=25 -DWALK_RATE_RAMP_TICKS=15 -DWALK_MAX_DEG_S=300
 ```
 
 燒錄後用 `STATUS` 檢查 `imu=1`、`imu_chip=MPU6050` 和 `torque=0`。指定校正標頭時，韌體使用該顆 MPU6050 的軸向對應。省略時則沿用模型匯出檔的 `IMU_SENSOR_TO_BODY`。在試動馬達前，可用 `STATUS` 核對三個姿勢的重力向量，機身水平時應約為 `(0, 0, -1)`，機頭抬高時 X 應為負，機身左側朝下時 Y 應為正。關節回放可用 `hanging_test.py run --model v3r5 --build <建置時間>` 指定這次的韌體。
 
-上述 v3 建置在 `STAND → WALK` 前 25 拍使用 60°/s，之後改為 300°/s。在 50 Hz 時分別是每拍最多 1.2° 與 6.0°。`WALK → STAND` 沿用原有過渡，6.5 V 低壓門檻也維持原設定。`last_action` 是經 `ACTION_CLIP` 裁切後、限速前的策略動作。`STATUS` 回報 `walk_start_deg_s`、`walk_start_ticks`、`walk_target_deg_s`；一般建置預設停用兩段限速。遙測末尾的 `raw_target_<joint>` 是套用關節角度範圍後、限速前的策略角度（rad），`target_<joint>` 是限速後的目標。策略未執行時不提供原始目標。
+上述 v3 建置在 `STAND → WALK` 前 25 拍使用 60°/s，再用 15 拍（0.3 秒）的平滑曲線提高到 300°/s。50 Hz 時，兩個限值分別相當於每拍最多 1.2° 和 6.0°。`WALK → STAND` 沿用原有過渡，低壓門檻維持 6.5 V。`last_action` 是經 `ACTION_CLIP` 裁切後、限速前的策略動作。`STATUS` 回報 `walk_start_deg_s`、`walk_start_ticks`、`walk_rate_ramp_ticks`、`walk_target_deg_s`。一般建置預設停用限速。遙測末尾的 `raw_target_<joint>` 是套用關節角度範圍後、限速前的策略角度（rad），`target_<joint>` 是限速後的目標。策略未執行時不提供原始目標。
 
 若控制板開機時未進入同步讀取模式，`INIT` 會在開啟扭矩前重試。逐顆讀回時間達 20 ms 時會先回報錯誤。`BUSTEST` 可在扭矩關閉時比對兩種模式，接受 1–1000 次，量測結束時保留原有讀取模式。
 

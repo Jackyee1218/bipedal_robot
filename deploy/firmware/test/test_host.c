@@ -256,7 +256,7 @@ static void test_controller(void) {
     for (int j = 0; j < NUM_JOINTS; ++j) q[j] = DEFAULT_POS[j] + 0.2f * ((j & 1) ? 1 : -1);
     q[2] = 0.3f; /* keep the knee in range */
     sensors_at(&s, q);
-    CHECK(!ctl_cmd_walk(&c, 0.1f, 1.6f, 0.0f, &why), "WALK from OFF accepted");
+    CHECK(!ctl_cmd_walk(&c, 0.1f, 1.6f, 0.0f, false, &why), "WALK from OFF accepted");
     CHECK(ctl_cmd_init(&c, &why), "INIT rejected: %s", why);
     ctl_step(&c, &s, 0.02f, &out);
     CHECK(c.state == ST_INIT && out.torque, "INIT not entered");
@@ -272,21 +272,27 @@ static void test_controller(void) {
     CHECK(!out.policy_ran, "policy ran while standing");
     /* command inside the exported model's training range (robot_config.h) */
     const float TVX = 0.5f * (CMD_VX_MIN + CMD_VX_MAX), TF = 0.5f * (GAIT_FREQ_MIN + GAIT_FREQ_MAX);
-    CHECK(!ctl_cmd_walk(&c, CMD_VX_MAX + 0.05f, TF, 0.0f, &why), "vx above range accepted");
-    CHECK(!ctl_cmd_walk(&c, TVX, GAIT_FREQ_MAX + 0.5f, 0.0f, &why), "freq above range accepted");
-    CHECK(!ctl_cmd_walk(&c, TVX, GAIT_FREQ_MIN - 0.1f, 0.0f, &why), "freq below range accepted");
-    CHECK(!ctl_cmd_walk(&c, TVX, TF, CLEARANCE_MAX + 0.01f, &why), "clearance above range accepted");
+    CHECK(!ctl_cmd_walk(&c, CMD_VX_MAX + 0.05f, TF, 0.0f, false, &why), "vx above range accepted");
+    CHECK(!ctl_cmd_walk(&c, TVX, GAIT_FREQ_MAX + 0.5f, 0.0f, false, &why), "freq above range accepted");
+    CHECK(!ctl_cmd_walk(&c, TVX, GAIT_FREQ_MIN - 0.1f, 0.0f, false, &why), "freq below range accepted");
+    CHECK(!ctl_cmd_walk(&c, TVX, TF, CLEARANCE_MAX + 0.01f, false, &why), "clearance above range accepted");
     c.p.walk_start_deg_s = 60.0f;
     c.p.walk_start_ticks = 25;
+    c.p.walk_rate_ramp_ticks = 15;
     c.p.walk_target_deg_s = 300.0f;
-    CHECK(ctl_cmd_walk(&c, TVX, TF, 0.0f, &why), "WALK rejected: %s", why);
+    CHECK(ctl_cmd_walk(&c, TVX, TF, 0.0f, false, &why), "WALK rejected: %s", why);
     sensors_at(&s, DEFAULT_POS);
+    s.heading = 3.05f;
     float previous_action[NUM_JOINTS] = {0};
-    for (k = 0; k < 27; ++k) {
-        const float rate = k < 25 ? 60.0f : 300.0f;
+    for (k = 0; k < 45; ++k) {
+        const float t = fminf(fmaxf((k - 25) / 15.0f, 0.0f), 1.0f);
+        const float rate = 60.0f + 240.0f * t * t * (3.0f - 2.0f * t);
         const float max_step = rate * CONTROL_DT_S * (3.14159265358979f / 180.0f);
+        if (k == 1) s.heading = -3.05f;
         ctl_step(&c, &s, 0.02f, &out);
         CHECK(c.state == ST_WALK && out.policy_ran && out.torque, "WALK tick %d", k);
+        const float expected_heading_error = k == 0 ? 0.0f : 6.10f - 2.0f * 3.14159265358979f;
+        CHECK(fabsf(c.obs[8] - expected_heading_error) < 1e-6f, "wrapped heading observation, tick %d", k);
         if (k == 0) {
             /* The newest frame carries the WALK command; earlier frames are still STAND. */
             CHECK(c.obs[6] == TVX && c.obs[7] == TF && c.obs[OBS_FRAME_DIM + 6] == 0.0f, "history at the hand-over");
@@ -304,7 +310,7 @@ static void test_controller(void) {
             s.q[j] = out.target[j];  /* perfect tracking for the next tick */
         }
     }
-    CHECK(fabsf(c.phase - fmodf(27 * 0.02f * TF, 1.0f)) < 1e-4f, "gait clock %.4f", c.phase);
+    CHECK(fabsf(c.phase - fmodf(45 * 0.02f * TF, 1.0f)) < 1e-4f, "gait clock %.4f", c.phase);
     /* tilt > 40 deg -> FAULT, torque off */
     s.gravity[0] = sinf(0.8f);
     s.gravity[2] = -cosf(0.8f);
@@ -345,9 +351,14 @@ static void test_controller(void) {
     ctl_step(&c, &s, 0.02f, &out);
     ctl_cmd_init(&c, &why);
     for (k = 0; k < 200 && c.state != ST_STAND; ++k) ctl_step(&c, &s, 0.02f, &out);
-    CHECK(ctl_cmd_walk(&c, TVX, TF, 0.0f, &why), "WALK rejected: %s", why);
+    CHECK(ctl_cmd_walk(&c, TVX, TF, 0.0f, true, &why), "zero-heading WALK rejected: %s", why);
+    s.heading = 0.6f;
+    s.ang_vel[2] = 0.4f;
     for (k = 0; k < 5; ++k) {
+        if (k == 1) s.heading = -0.25f;
         ctl_step(&c, &s, 0.02f, &out);
+        CHECK(c.state == ST_WALK && out.policy_ran && c.obs[8] == 0.0f, "zero heading observation, tick %d", k);
+        CHECK(c.target_heading == 0.6f && c.obs[2] == 0.4f, "keep measured yaw rate and target heading, tick %d", k);
         for (int j = 0; j < NUM_JOINTS; ++j) s.q[j] = out.target[j];
     }
     float last[NUM_JOINTS];
@@ -356,6 +367,12 @@ static void test_controller(void) {
     ctl_step(&c, &s, 0.02f, &out);
     CHECK(c.state == ST_STAND && !out.policy_ran, "STAND not entered");
     for (int j = 0; j < NUM_JOINTS; ++j) CHECK(fabsf(out.target[j] - last[j]) < 0.02f, "STAND jumped at joint %d", j);
+    CHECK(ctl_cmd_walk(&c, TVX, TF, 0.0f, false, &why), "ordinary WALK rejected after zero-heading test: %s", why);
+    ctl_step(&c, &s, 0.02f, &out);
+    memcpy(s.q, out.target, sizeof(s.q));
+    s.heading = -0.5f;
+    ctl_step(&c, &s, 0.02f, &out);
+    CHECK(c.state == ST_WALK && fabsf(c.obs[8] - 0.25f) < 1e-6f, "ordinary WALK restores heading correction");
 }
 
 int main(int argc, char **argv) {
