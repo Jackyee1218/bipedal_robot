@@ -7,11 +7,23 @@
 #include "policy.h"
 
 #define DEG (3.14159265358979f / 180.0f)
+#ifndef WALK_START_MAX_DEG_S
+#define WALK_START_MAX_DEG_S 0
+#endif
+#ifndef WALK_START_TICKS
+#define WALK_START_TICKS 25
+#endif
+#ifndef WALK_MAX_DEG_S
+#define WALK_MAX_DEG_S 0
+#endif
 
 void ctl_default_params(ctl_params *p) {
     p->init_peak_deg_s = 10.0f;
     p->init_min_s = 2.0f;
     p->stand_ramp_s = 0.5f;
+    p->walk_start_deg_s = WALK_START_MAX_DEG_S;
+    p->walk_start_ticks = WALK_START_TICKS;
+    p->walk_target_deg_s = WALK_MAX_DEG_S;
     p->tilt_limit_deg = 40.0f;
     p->v_min_stop = 6.5f;
     p->temp_stop = 60;
@@ -231,11 +243,18 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
             break;
         }
         memcpy(c->raw_action, a, sizeof(a));
+        const float rate = c->ticks_in_state < c->p.walk_start_ticks ? c->p.walk_start_deg_s : c->p.walk_target_deg_s;
+        const float max_step = rate * DEG * fminf(dt, CONTROL_DT_S);
         for (int j = 0; j < NUM_JOINTS; ++j) {
             const float ac = fminf(fmaxf(a[j], -ACTION_CLIP), ACTION_CLIP);
             c->last_action[j] = ac;
             /* policy targets stay inside the training limits (the servo-side clamp uses the wider RANGE_*) */
-            out->target[j] = fminf(fmaxf(DEFAULT_POS[j] + ACTION_SCALE * ac, JOINT_LOWER[j]), JOINT_UPPER[j]);
+            out->raw_target[j] = fminf(fmaxf(DEFAULT_POS[j] + ACTION_SCALE * ac, JOINT_LOWER[j]), JOINT_UPPER[j]);
+            out->target[j] = out->raw_target[j];
+            if (rate > 0.0f) {
+                const float previous = c->have_target ? c->last_target[j] : DEFAULT_POS[j];
+                out->target[j] = fminf(fmaxf(out->raw_target[j], previous - max_step), previous + max_step);
+            }
         }
         out->policy_ran = true;
         c->phase = fmodf(c->phase + c->gait_freq * dt, 1.0f);

@@ -1,6 +1,6 @@
 # deploy/firmware：芒果磚（RP2350）板上控制程式（robot v2）
 
-在芒果磚 X4 上以 50 Hz 跑閉迴路：讀 10 顆伺服＋ BMI270 IMU → 估測姿態 → 狀態機（固定站姿／學生模型）→ 一次同步寫入 10 顆目標位置。
+在芒果磚 X4 上以 50 Hz 跑閉迴路：讀 10 顆伺服與 IMU、估測姿態、更新狀態機（固定站姿／學生模型），再同步寫入 10 顆目標位置。IMU 預設為 BMI270，也可在建置時選用 MPU6050。
 不依賴 Isaac；機器人相關的數字全部來自 `deploy/export` 產生的 `robot_config.h` 與 `policy_int8.h`。
 
 ## 和組員韌體的關係
@@ -51,6 +51,21 @@ PATH="/c/msys64/ucrt64/bin:$PATH" bash deploy/firmware/build_host_tests.sh
 bash deploy/firmware/build_firmware.sh
 bash deploy/firmware/build_firmware.sh "" -DALLOW_UNVERIFIED_CALIB=ON   # 台架用
 ```
+
+使用外接 MPU6050 時，韌體用 I²C0（SDA 為 GPIO40、SCL 為 GPIO41）。沿用 v3 第 5 輪模型的建置命令如下。
+
+```bash
+CUSTOM_BIPED_VERSION=3 bash deploy/firmware/build_firmware.sh \
+  outputs/robot_v3/deploy/export_student_v3swing_20261215_123828_20261215_144511 \
+  -DUSE_MPU6050=ON -DMPU6050_CALIBRATION_HEADER=deploy/calibration/robot_v3_mpu6050.h \
+  -DWALK_START_MAX_DEG_S=60 -DWALK_START_TICKS=25 -DWALK_MAX_DEG_S=300
+```
+
+燒錄後用 `STATUS` 檢查 `imu=1`、`imu_chip=MPU6050` 和 `torque=0`。指定校正標頭時，韌體使用該顆 MPU6050 的軸向對應。省略時則沿用模型匯出檔的 `IMU_SENSOR_TO_BODY`。在試動馬達前，可用 `STATUS` 核對三個姿勢的重力向量，機身水平時應約為 `(0, 0, -1)`，機頭抬高時 X 應為負，機身左側朝下時 Y 應為正。關節回放可用 `hanging_test.py run --model v3r5 --build <建置時間>` 指定這次的韌體。
+
+上述 v3 建置在 `STAND → WALK` 前 25 拍使用 60°/s，之後改為 300°/s。在 50 Hz 時分別是每拍最多 1.2° 與 6.0°。`WALK → STAND` 沿用原有過渡，6.5 V 低壓門檻也維持原設定。`last_action` 是經 `ACTION_CLIP` 裁切後、限速前的策略動作。`STATUS` 回報 `walk_start_deg_s`、`walk_start_ticks`、`walk_target_deg_s`；一般建置預設停用兩段限速。遙測末尾的 `raw_target_<joint>` 是套用關節角度範圍後、限速前的策略角度（rad），`target_<joint>` 是限速後的目標。策略未執行時不提供原始目標。
+
+若控制板開機時未進入同步讀取模式，`INIT` 會在開啟扭矩前重試。逐顆讀回時間達 20 ms 時會先回報錯誤。`BUSTEST` 可在扭矩關閉時比對兩種模式，接受 1–1000 次，量測結束時保留原有讀取模式。
 
 工具：CMake／Ninja 裝在專案內的 `.venv_fw/`（不進 git）；ARM GCC 14.2、Pico SDK 2.1、picotool 放在 `tools/fw_toolchain/`（不進 git，2026-12-13 起；`build_firmware.sh` 找不到時才退回舊的 `references/mango_x4_handoff_20261117/.../.tools`）。第一次在新電腦上編譯前，從交接包 zip 只解出工具鏈（約 1.2 GB，去掉說明文件與 LTO dump 工具）：
 

@@ -61,8 +61,10 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run
 FIELDS = ["q", "target", "volt_raw", "temp", "load_raw", "current_raw"]
-SERVO_HEADER = ["t_ms", "state"] + [f"{f}_{j}" for j in JOINTS for f in FIELDS]
+RAW_TARGET_FIELDS = [f"raw_target_{j}" for j in JOINTS]
+SERVO_HEADER = ["t_ms", "state"] + [f"{f}_{j}" for j in JOINTS for f in FIELDS] + RAW_TARGET_FIELDS
 STATE_FAULT = "4"         # controller.c: OFF INIT STAND WALK FAULT
+TARGET_STATES = {"1", "2", "3", "PLAY"}  # INIT, STAND, WALK and playback carry live targets.
 
 
 def find_port() -> str:
@@ -170,7 +172,7 @@ def stage_flash(port: str, build: str) -> None:
         sys.exit(f"[flash] FAIL {uf2} not found")
     print(f"\n=== Stage 2: flash {uf2.parent.name} ===")
     script = ROOT / "deploy" / "firmware" / "flash_firmware.ps1"
-    r = subprocess.run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Uf2", str(uf2),
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Uf2", str(uf2),
                         "-Port", port])
     if r.returncode != 0:
         sys.exit("[flash] FAIL flashing did not complete (see output above)")
@@ -186,7 +188,7 @@ def t_to_servo_row(line: str) -> list[str] | None:
     for j in JOINTS:
         row += [v[f"q_{j}"], v[f"target_{j}"], v[f"volt_raw_{j}"], v[f"temp_{j}"], v[f"load_raw_{j}"],
                 v[f"current_raw_{j}"]]
-    return row
+    return row + [v.get(field, "").replace("nan", "") for field in RAW_TARGET_FIELDS]
 
 
 def init_to_stand(b: Board, pre: list[str]) -> None:
@@ -280,7 +282,7 @@ def stage_run(port: str, a) -> Path:
             for line in b.lines(202 / 50.0 / a.rate * a.loops + 13.0):
                 if line.startswith("PLT "):
                     p = line.split()
-                    w.writerow([p[1], "PLAY"] + p[3:])
+                    w.writerow([p[1], "PLAY"] + p[3:] + [""] * len(RAW_TARGET_FIELDS))
                 elif line.startswith("PL "):
                     p = line.split()
                     print(f"\r[run] t={int(p[1]) / 1000:5.1f} s  frame={p[2]:>3}  v_min={p[3]} V  "
@@ -364,6 +366,7 @@ def stage_report(session: Path) -> None:
                    .splitlines() if "## RESULT " in l), "no result line")
     dur = (int(rows[-1]["t_ms"]) - int(rows[0]["t_ms"])) / 1000
     k = CURRENT_MA_PER_RAW / 1000
+    target_rows = [r for r in rows if r["state"] in TARGET_STATES]
 
     def col(j: str, f: str) -> list[float]:
         return [float(r[f"{f}_{j}"]) for r in rows]
@@ -373,23 +376,28 @@ def stage_report(session: Path) -> None:
 
     lines = [f"# Hanging test {session.name}", "", f"- {test}", f"- result: {result}",
              f"- samples: {len(rows)} over {dur:.1f} s",
+             f"- tracking error uses {len(target_rows)} samples with active targets; voltage and current include all samples",
              f"- A* = current_raw x {CURRENT_MA_PER_RAW} mA (HLS factor, **not verified** for HD-1910)", "",
              "| joint | max err deg | mean err deg | V min | V mean | temp max C | I mean raw | I peak raw "
-             "| I mean A* | I peak A* | load mean | load peak |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+             "| I mean A* | I peak A* | load mean | load peak | max rate-limit delta deg |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     tot = [0.0] * len(rows)
     vmin_tick = [99.0] * len(rows)
     for j in JOINTS:
-        err = [abs(x - y) * 57.2958 for x, y in zip(col(j, "q"), col(j, "target"))]
+        err = [abs(float(r[f"q_{j}"]) - float(r[f"target_{j}"])) * 57.2958 for r in target_rows]
+        max_err, mean_err = (f"{max(err):.2f}", f"{mean(err):.2f}") if err else ("—", "—")
+        delta = [abs(float(r[f"raw_target_{j}"]) - float(r[f"target_{j}"])) * 57.2958 for r in target_rows
+                 if r.get(f"raw_target_{j}") not in (None, "", "nan")]
+        max_delta = f"{max(delta):.2f}" if delta else "—"
         v = [x * 0.1 for x in col(j, "volt_raw")]
         cur = [abs(x) for x in col(j, "current_raw")]
         load = [abs(x) for x in col(j, "load_raw")]
         for i, c in enumerate(cur):
             tot[i] += c
             vmin_tick[i] = min(vmin_tick[i], v[i])
-        lines.append(f"| {j} | {max(err):.2f} | {mean(err):.2f} | {min(v):.1f} | {mean(v):.2f} "
+        lines.append(f"| {j} | {max_err} | {mean_err} | {min(v):.1f} | {mean(v):.2f} "
                      f"| {max(col(j, 'temp')):.0f} | {mean(cur):.0f} | {max(cur):.0f} | {mean(cur) * k:.2f} "
-                     f"| {max(cur) * k:.2f} | {mean(load):.0f} | {max(load):.0f} |")
+                     f"| {max(cur) * k:.2f} | {mean(load):.0f} | {max(load):.0f} | {max_delta} |")
     lines += ["", "| whole robot | value |", "|---|---|",
               f"| bus voltage min / mean (lowest servo each tick) | {min(vmin_tick):.1f} / {mean(vmin_tick):.2f} V |",
               f"| summed current mean / peak (raw) | {mean(tot):.0f} / {max(tot):.0f} |",

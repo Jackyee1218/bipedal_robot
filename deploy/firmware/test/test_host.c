@@ -276,17 +276,35 @@ static void test_controller(void) {
     CHECK(!ctl_cmd_walk(&c, TVX, GAIT_FREQ_MAX + 0.5f, 0.0f, &why), "freq above range accepted");
     CHECK(!ctl_cmd_walk(&c, TVX, GAIT_FREQ_MIN - 0.1f, 0.0f, &why), "freq below range accepted");
     CHECK(!ctl_cmd_walk(&c, TVX, TF, CLEARANCE_MAX + 0.01f, &why), "clearance above range accepted");
+    c.p.walk_start_deg_s = 60.0f;
+    c.p.walk_start_ticks = 25;
+    c.p.walk_target_deg_s = 300.0f;
     CHECK(ctl_cmd_walk(&c, TVX, TF, 0.0f, &why), "WALK rejected: %s", why);
     sensors_at(&s, DEFAULT_POS);
-    ctl_step(&c, &s, 0.02f, &out);
-    CHECK(c.state == ST_WALK && out.policy_ran && out.torque, "WALK not entered");
-    /* history: the newest frame carries the walk command, the older ones the stand frames (cmd 0) */
-    CHECK(c.obs[6] == TVX && c.obs[7] == TF && c.obs[OBS_FRAME_DIM + 6] == 0.0f, "history at the hand-over");
-    for (k = 0; k < 10; ++k) {
-        for (int j = 0; j < NUM_JOINTS; ++j) s.q[j] = out.target[j];
+    float previous_action[NUM_JOINTS] = {0};
+    for (k = 0; k < 27; ++k) {
+        const float rate = k < 25 ? 60.0f : 300.0f;
+        const float max_step = rate * CONTROL_DT_S * (3.14159265358979f / 180.0f);
         ctl_step(&c, &s, 0.02f, &out);
+        CHECK(c.state == ST_WALK && out.policy_ran && out.torque, "WALK tick %d", k);
+        if (k == 0) {
+            /* The newest frame carries the WALK command; earlier frames are still STAND. */
+            CHECK(c.obs[6] == TVX && c.obs[7] == TF && c.obs[OBS_FRAME_DIM + 6] == 0.0f, "history at the hand-over");
+        }
+        for (int j = 0; j < NUM_JOINTS; ++j) {
+            const float clipped = fminf(fmaxf(c.raw_action[j], -ACTION_CLIP), ACTION_CLIP);
+            const float raw = fminf(fmaxf(DEFAULT_POS[j] + ACTION_SCALE * clipped, JOINT_LOWER[j]), JOINT_UPPER[j]);
+            const float expected = s.q[j] + fminf(fmaxf(raw - s.q[j], -max_step), max_step);
+            CHECK(fabsf(c.obs[9 + 2 * NUM_JOINTS + j] - previous_action[j]) < 1e-6f,
+                  "previous policy action in the observation, tick %d joint %d", k, j);
+            CHECK(fabsf(c.last_action[j] - clipped) < 1e-6f, "clipped policy action, tick %d joint %d", k, j);
+            CHECK(fabsf(out.raw_target[j] - raw) < 1e-6f, "raw target, tick %d joint %d", k, j);
+            CHECK(fabsf(out.target[j] - expected) < 1e-6f, "rate-limited target, tick %d joint %d", k, j);
+            previous_action[j] = clipped;
+            s.q[j] = out.target[j];  /* perfect tracking for the next tick */
+        }
     }
-    CHECK(fabsf(c.phase - fmodf(11 * 0.02f * TF, 1.0f)) < 1e-4f, "gait clock %.4f", c.phase);
+    CHECK(fabsf(c.phase - fmodf(27 * 0.02f * TF, 1.0f)) < 1e-4f, "gait clock %.4f", c.phase);
     /* tilt > 40 deg -> FAULT, torque off */
     s.gravity[0] = sinf(0.8f);
     s.gravity[2] = -cosf(0.8f);

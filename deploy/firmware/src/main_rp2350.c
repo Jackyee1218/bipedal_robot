@@ -1,5 +1,5 @@
 /* robot v2 on-board runtime for the MANGO X4 (RP2350): 50 Hz closed loop
- *   read 10 servos + BMI270 -> attitude -> controller (fixed stance / student policy) -> sync-write goal positions.
+ *   read 10 servos + IMU -> attitude -> controller (fixed stance / student policy) -> sync-write goal positions.
  *
  * Hardware access follows the teammate's validated firmware (references/mango_x4_handoff_20261117,
  * mango_feetech/scan_readonly.c, right_leg_motion.h, stance_setup/imu_reference.h): FEETECH bus on UART1 GPIO8/9 at
@@ -22,19 +22,32 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "hardware/spi.h"
 #include "hardware/structs/pads_bank0.h"
 #include "hardware/uart.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 
 #include "attitude.h"
+#ifdef USE_MPU6050
+#include "mpu6050.h"
+#define IMU_CHIP_NAME "MPU6050"
+#else
+#include "hardware/spi.h"
 #include "bmi270.h"
+#define IMU_CHIP_NAME "BMI270"
+#endif
 #include "controller.h"
 #include "feetech.h"
 #include "joints.h"
 #include "policy.h"
 #include "robot_config.h"
+
+#ifdef MPU6050_CALIBRATION_HEADER
+#include MPU6050_CALIBRATION_HEADER
+#define ACTIVE_IMU_SENSOR_TO_BODY MPU6050_SENSOR_TO_BODY
+#else
+#define ACTIVE_IMU_SENSOR_TO_BODY IMU_SENSOR_TO_BODY
+#endif
 
 #define FW_VERSION "BIPED_V2_RUNTIME 0.2" /* 0.2 (2026-11-25): PLT per-servo telemetry in PLAY, build id in MODEL */
 #ifndef FW_BUILD_ID
@@ -177,9 +190,14 @@ static bool precheck(void) {
     return ok;
 }
 
-/* ------------------------------------------------------------------ IMU (BMI270) */
-static struct bmi2_dev imu;
+/* ------------------------------------------------------------------ IMU */
 static bool imu_ready;
+
+#ifdef USE_MPU6050
+static bool imu_init(void) { return mpu6050_init(); }
+static bool imu_read_sensor(float gyro[3], float acc[3]) { return mpu6050_read(gyro, acc); }
+#else
+static struct bmi2_dev imu;
 
 static BMI2_INTF_RETURN_TYPE spi_read_cb(uint8_t reg, uint8_t *data, uint32_t len, void *ctx) {
     (void)ctx;
@@ -232,17 +250,26 @@ static bool imu_init(void) {
     return true;
 }
 
-/* body-frame gyro [rad/s] and accelerometer [g] */
-static bool imu_read(float gyro[3], float acc[3]) {
-    if (!imu_ready) return false;
+static bool imu_read_sensor(float gyro[3], float acc[3]) {
     struct bmi2_sens_data d = {0};
     if (bmi2_get_sensor_data(&d, &imu) != BMI2_OK) return false;
     const float gs[3] = {d.gyr.x / 65.536f * 0.0174532925f, d.gyr.y / 65.536f * 0.0174532925f,
                          d.gyr.z / 65.536f * 0.0174532925f};
     const float as[3] = {d.acc.x / 8192.0f, d.acc.y / 8192.0f, d.acc.z / 8192.0f};
+    memcpy(gyro, gs, sizeof(gs));
+    memcpy(acc, as, sizeof(as));
+    return true;
+}
+#endif
+
+/* body-frame gyro [rad/s] and accelerometer [g] */
+static bool imu_read(float gyro[3], float acc[3]) {
+    float gs[3], as[3];
+    if (!imu_ready || !imu_read_sensor(gs, as)) return false;
     for (int i = 0; i < 3; ++i) {
-        gyro[i] = IMU_SENSOR_TO_BODY[i][0] * gs[0] + IMU_SENSOR_TO_BODY[i][1] * gs[1] + IMU_SENSOR_TO_BODY[i][2] * gs[2];
-        acc[i] = IMU_SENSOR_TO_BODY[i][0] * as[0] + IMU_SENSOR_TO_BODY[i][1] * as[1] + IMU_SENSOR_TO_BODY[i][2] * as[2];
+        const float *row = ACTIVE_IMU_SENSOR_TO_BODY[i];
+        gyro[i] = row[0] * gs[0] + row[1] * gs[1] + row[2] * gs[2];
+        acc[i] = row[0] * as[0] + row[1] * as[1] + row[2] * as[2];
     }
     return true;
 }
@@ -319,10 +346,12 @@ static void apply(const ctl_output *o, const ctl_sensors *s) {
 
 static void print_status(const ctl_sensors *s) {
     printf("STATUS %s state=%s fault=%s joint=%d torque=%d calib_verified=%d imu=%d sync_read=%d aligned=%d "
-           "loop_us=%lu bus_us=%lu ctl_us=%lu bus_fail=%u vmin=%.1f tmax=%d policy=%s\n",
+           "loop_us=%lu bus_us=%lu ctl_us=%lu bus_fail=%u vmin=%.1f tmax=%d policy=%s imu_chip=%s "
+           "walk_start_deg_s=%.1f walk_start_ticks=%lu walk_target_deg_s=%.1f\n",
            FW_VERSION, ctl_state_name(ctl.state), ctl_fault_name(ctl.fault), ctl.fault_joint, torque_on, CALIB_VERIFIED,
            imu_ready, use_sync_read, jmap.aligned, (unsigned long)loop_us, (unsigned long)bus_us, (unsigned long)ctl_us,
-           bus_fail_total, s->v_min, s->temp_max, policy_kind());
+           bus_fail_total, s->v_min, s->temp_max, policy_kind(), IMU_CHIP_NAME, ctl.p.walk_start_deg_s,
+           (unsigned long)ctl.p.walk_start_ticks, ctl.p.walk_target_deg_s);
     printf("POSE");
     for (int j = 0; j < NUM_JOINTS; ++j) printf(" %s=%d/%.1fdeg", JOINT_NAMES[j], (int)fb[j].position, s->q[j] * 57.2958f);
     printf("\nMODEL %s vx=0..%.3f freq=%.2f..%.2f clearance<=%.3f build=%s playback=%d\n", POLICY_NAME, ctl.p.cmd_vx_max,
@@ -347,6 +376,10 @@ static void telemetry_line(const ctl_sensors *s, const ctl_output *o) {
     /* 2026-11-25 (0.2): per-servo voltage (0.1 V) and temperature, appended so older columns keep their index */
     for (int j = 0; j < NUM_JOINTS; ++j) printf(" %u", fb[j].voltage_raw);
     for (int j = 0; j < NUM_JOINTS; ++j) printf(" %u", fb[j].temp_c);
+    for (int j = 0; j < NUM_JOINTS; ++j) {
+        if (o->policy_ran) printf(" %.4f", o->raw_target[j]);
+        else fputs(" nan", stdout);
+    }
     printf("\n");
 }
 
@@ -370,13 +403,11 @@ static void bench(void) {
 
 static void bustest(int rounds) {
     for (int mode = 0; mode < 2; ++mode) {
-        const bool saved = use_sync_read;
-        use_sync_read = mode == 1;
         uint32_t worst = 0, total = 0;
         int fails = 0;
         for (int k = 0; k < rounds; ++k) {
             const uint64_t t0 = time_us_64();
-            if (!(use_sync_read ? read_feedback_sync() : read_feedback_seq())) ++fails;
+            if (!(mode ? read_feedback_sync() : read_feedback_seq())) ++fails;
             const uint32_t us = (uint32_t)(time_us_64() - t0);
             total += us;
             if (us > worst) worst = us;
@@ -384,7 +415,6 @@ static void bustest(int rounds) {
         }
         printf("BUSTEST mode=%s rounds=%d fails=%d mean_us=%lu max_us=%lu\n", mode ? "sync_read" : "sequential", rounds,
                fails, (unsigned long)(total / rounds), (unsigned long)worst);
-        use_sync_read = saved;
     }
 }
 
@@ -798,7 +828,16 @@ static void dispatch(char *line, const ctl_sensors *s) {
                     argc == 7 ? strtof(argv[6], NULL) : NAN);
         return;
     }
-    if (!strcmp(c, "BUSTEST")) { bustest(argc == 2 ? atoi(argv[1]) : 100); return; }
+    if (!strcmp(c, "BUSTEST")) {
+        char *end = NULL;
+        const long rounds = argc == 2 ? strtol(argv[1], &end, 10) : 100;
+        if (argc > 2 || (end && *end) || rounds < 1 || rounds > 1000) {
+            puts("ERROR BUSTEST rounds must be 1..1000");
+            return;
+        }
+        bustest((int)rounds);
+        return;
+    }
     if (!strcmp(c, "SCAN")) { scan(argc == 2 ? atoi(argv[1]) : 253); return; }
     if (!strcmp(c, "ALIGN")) { /* redo the boot-time turn alignment (OFF only), e.g. after moving a joint into range */
         int bad = -1;
@@ -815,6 +854,19 @@ static void dispatch(char *line, const ctl_sensors *s) {
         return;
     }
     if (!strcmp(c, "INIT")) {
+        if (!imu_ready) { printf("ERROR INIT %s IMU not ready\n", IMU_CHIP_NAME); return; }
+        /* The servo rail can still be off when the board probes SYNC READ at boot. */
+        if (!use_sync_read) {
+            for (int attempt = 0; attempt < 3 && !use_sync_read; ++attempt) use_sync_read = read_feedback_sync();
+            if (!use_sync_read) {
+                const uint64_t start = time_us_64();
+                if (!read_feedback()) { puts("ERROR INIT servo feedback unavailable"); return; }
+                if (time_us_64() - start >= PERIOD_US) {
+                    puts("ERROR INIT bus read exceeds the control period; check servo power and cabling");
+                    return;
+                }
+            }
+        }
         if (!precheck()) { puts("ERROR INIT precheck failed"); return; }
         int32_t counts[NUM_JOINTS];
         if (!read_feedback()) { puts("ERROR INIT feedback"); return; }

@@ -53,6 +53,7 @@ typedef struct {
 typedef struct {
     bool torque;                 /* torque must be enabled on all servos */
     float target[NUM_JOINTS];    /* goal angles [rad] (valid when torque) */
+    float raw_target[NUM_JOINTS]; /* policy goal angles [rad] before target rate limiting (valid when policy_ran) */
     bool policy_ran;
 } ctl_output;
 
@@ -60,6 +61,9 @@ typedef struct {
     float init_peak_deg_s;       /* INIT smoothstep peak joint speed */
     float init_min_s;
     float stand_ramp_s;          /* WALK -> STAND blend */
+    float walk_start_deg_s;      /* target rate limit at WALK entry, 0 disables it */
+    uint32_t walk_start_ticks;
+    float walk_target_deg_s;     /* target rate limit for the rest of WALK, 0 disables it */
     float tilt_limit_deg;        /* fall test, as in simulation (40 deg) */
     float v_min_stop;            /* [V] */
     int temp_stop;               /* [C] */

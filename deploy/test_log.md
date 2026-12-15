@@ -2,6 +2,11 @@
 
 實機測試的結果依日期記錄，新紀錄加在最上面。**伺服供電：2026-11-24 以前的紀錄都是舊的 HW-133A（3 A，已停用），2026-11-25 起是 SD026**（[`power_supply.md`](power_supply.md)）。從 `README.md` 拆出（2026-11-18）。發現的問題同步記到 [`docs/backlog.md`](../docs/backlog.md)，進度記到 [`docs/progress.md`](../docs/progress.md)。
 
+## 2026-12-15：robot v3 懸空複測抬腳幅度
+
+- `outputs/robot_v3/deploy/sessions/20261215_180815/` 使用限速版 `20261215_172813`，0.045 m/s、1.0 Hz、懸空 3 秒。測試前回報 `sync_read=1`、`bus_fail=0`；測試完成並驗證扭矩關閉。足底上下擺幅約 2–3 mm，與同次目標一致，詳見 [`docs/results.md`](../docs/results.md)。
+- 使用者回報，加掛 23 g 時，尾骨、尾端支架和加掛件的總重約 45 g。若只更換加掛件，加掛 46 g 的組合估計約 68 g，較接近設計的 60 g；該組合尚未實秤。
+
 ## 2026-12-15：robot v3 落地重測在 INIT 觸發控制週期超時
 
 - `outputs/robot_v3/deploy/sessions/20261215_175410/` 在 `INIT` 開扭矩後約 0.19 秒回報 `OVERRUN` 與 `TORQUE_OFF_VERIFIED`，未進入 `WALK`。故障時 `sync_read=0`、`loop_us=32529`、`bus_us=30844`，最低伺服電壓 7.4 V。

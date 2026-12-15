@@ -29,7 +29,8 @@ JOINTS = ["left_hip_roll", "left_hip_pitch", "left_knee", "left_ankle_pitch", "r
 HEADER = (["t_ms", "state", "loop_us", "bus_us", "ctl_us", "wx", "wy", "wz", "gx", "gy", "gz", "heading", "phase"]
           + [f"q_{j}" for j in JOINTS] + [f"target_{j}" for j in JOINTS] + [f"speed_raw_{j}" for j in JOINTS]
           + ["v_min", "temp_max"] + [f"load_raw_{j}" for j in JOINTS] + [f"current_raw_{j}" for j in JOINTS]
-          + [f"volt_raw_{j}" for j in JOINTS] + [f"temp_{j}" for j in JOINTS])  # last 20: firmware 0.2 (2026-11-25)
+          + [f"volt_raw_{j}" for j in JOINTS] + [f"temp_{j}" for j in JOINTS]
+          + [f"raw_target_{j}" for j in JOINTS])  # appended; earlier firmware may omit the trailing fields
 
 
 def find_port() -> str:
@@ -67,7 +68,8 @@ def main() -> None:
                 line = raw.decode("ascii", "replace").rstrip("\r")
                 log.write(f"{time.time():.3f} {line}\n")
                 if line.startswith("T "):
-                    csv.write(",".join(line.split()[1:]) + "\n")
+                    fields = line.split()[1:]
+                    csv.write(",".join(fields + [""] * (len(HEADER) - len(fields))) + "\n")
                 else:
                     print(line)
 

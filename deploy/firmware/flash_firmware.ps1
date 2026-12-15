@@ -13,6 +13,15 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 
+function Get-Uf2Sha256([string]$Path) {
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try { [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+        finally { $stream.Dispose() }
+    } finally { $sha256.Dispose() }
+}
+
 function Get-BoardPorts {
     foreach ($d in @(Get-PnpDevice -Class Ports -PresentOnly -ErrorAction SilentlyContinue)) {
         if ($d.InstanceId -match '^USB\\VID_2E8A&' -and $d.FriendlyName -match '\((COM[0-9]+)\)') { $Matches[1] }
@@ -35,7 +44,7 @@ if (-not $Uf2) {
 if (-not $Uf2 -or -not (Test-Path -LiteralPath $Uf2)) { throw 'UF2 not found; build first (build_firmware.sh).' }
 $Uf2 = (Resolve-Path -LiteralPath $Uf2).Path
 Write-Host "UF2: $Uf2"
-Write-Host ("SHA256: " + (Get-FileHash -LiteralPath $Uf2 -Algorithm SHA256).Hash.ToLower())
+Write-Host ("SHA256: " + (Get-Uf2Sha256 $Uf2))
 
 $drives = @(Get-BootDrives)
 if ($drives.Count -gt 1) { throw 'Multiple RP2350 boot drives found; connect only one board.' }
