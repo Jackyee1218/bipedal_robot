@@ -30,6 +30,9 @@ parser.add_argument("--tag", default="review")
 parser.add_argument("--params", type=str, default=None)
 parser.add_argument("--agent", type=str, default=None,
                     help="policy:<ckpt> (flat_pipeline actor) instead of the rule-based teacher; videos go to flat_pipeline/.")
+parser.add_argument("--sim2real", action="store_true",
+                    help="--agent is a control/sim2real spec (student:<pt> or policy:<55-input ckpt>, interface v2); videos go to "
+                         "sim2real/.")
 parser.add_argument("--label", type=str, default=None, help="Stage label in the HUD (default rule_based / policy).")
 parser.add_argument("--set", nargs="*", default=[], help="Gait parameter overrides name=value.")
 parser.add_argument("--scenario", type=str, default=None)
@@ -131,8 +134,20 @@ def main():
     env_cfg.viewer.resolution = (VW, VH)
     if args_cli.scenario:
         apply_scenario(env_cfg, args_cli.scenario)
+    if args_cli.sim2real:
+        from sim2real.agents import obs_version_for
+
+        env_cfg.obs_version = obs_version_for(args_cli.agent)
     env = BipedWalkEnv(env_cfg)
-    if args_cli.agent:
+    if args_cli.agent and args_cli.sim2real:  # 2026-12-15: four-view review of the sim2real students (front view of the soles)
+        from flat_pipeline.config import PipelineCfg
+        from sim2real.agents import load_agent_v2
+
+        ctrl = load_agent_v2(args_cli.agent, env, PipelineCfg().actor, env.rb.PROJECT_ROOT)
+        out_dir = Path(env.rb.TEST_ROOT) / "control" / "sim2real" / f"videos_review_{args_cli.tag}_{time.strftime('%Y%m%d_%H%M%S')}"
+        out_dir.mkdir(parents=True, exist_ok=False)
+        cfg_dump = {"agent": args_cli.agent}
+    elif args_cli.agent:
         from flat_pipeline.config import PipelineCfg
         from flat_pipeline.policy import load_agent
 

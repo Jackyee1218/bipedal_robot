@@ -139,4 +139,22 @@ def apply_v3_profile(cfg: Sim2RealCfg) -> None:
     s.buffer_device = "cpu"
     # 2026-12-15 fine-tune (log_robot_v3.md): teacher v3 / student v3 walk at 0.85x (DR) and 0.5x (DR + rough) of the
     # command with no falls; exp(-(err/0.03)^2) still pays 0.64 at half of a 0.04 m/s command -> half the width
-    t.env_presets = {"tight_vx": {"sigma_vx": 0.015}}
+    t.env_presets = {"tight_vx": {"sigma_vx": 0.015},
+                     # 2026-12-15 round 4: the sim2real teachers / students lift the swing foot only 1.6-6 mm (flat3 19.7 mm,
+                     # decisions.md #37 wants a high lift); at 2 mm the 8 mm-wide clearance reward is ~0 and has no gradient
+                     "tight_vx_lift": {"sigma_vx": 0.015, "gait_var.sigma_clearance": 0.015}}
+    # clearance +10 paid at most ~4 per episode (track_vx ~28, gait_contact ~38): DR made a low swing worth more
+    t.reward_presets["obs_lateral_lift"] = {"lateral_deviation": 0.0, "clearance": 40.0}
+    # 2026-12-15 round 5 (user: retrain against the found deficits): the per-touchdown clearance +40 paid extra steps
+    # (round-4 teacher stepped 2.35x the clock with a 7 mm apex). Replace it by the clock-scheduled swing_height profile
+    # (per control step) and penalise a capture point outside the stance sole (cp_margin); speed width back to 0.03.
+    # Weights from the measured magnitudes (log_robot_v3.md "round 5").
+    # Measured per episode in the teacher env (logs/reward_scale_*.log, swing 2.0 / sigma 10 mm, cp -400): swing flat3
+    # (20 mm) +17.1, round-2 student (1.6 mm) +11.4, round-4 teacher (shuffle, 7 mm) +16.5 -> sigma 7 mm, weight 3;
+    # cp flat3 -62, round 2 -27, round 4 -50 (track_vx +22..24) -> -150 so that single support is not avoided.
+    t.reward_presets["obs_lateral_swing_cp"] = {"lateral_deviation": 0.0, "clearance": 0.0, "swing_height": 3.0,
+                                                "cp_margin": -150.0}
+    t.env_presets["swing_cp"] = {"sigma_swing_height": 0.007}  # sigma_vx stays 0.03 (speed is secondary)
+    # round 6 (continues round 5 on all bump levels): the round-5 student ran 11.7 % of the flat time above the rated torque
+    # with |tau|max only 0.306 N m, too small an excess for the linear torque_over_rated term -> start it at 0.26 N m.
+    t.env_presets["swing_cp_rough"] = {"sigma_swing_height": 0.007, "rated_torque": 0.26}

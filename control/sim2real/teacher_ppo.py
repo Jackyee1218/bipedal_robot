@@ -135,7 +135,13 @@ def main():
         setattr(env.cfg, k, v)
     if args_cli.env_preset:
         for k, v in t.env_presets[args_cli.env_preset].items():
-            setattr(env.cfg, k, v)
+            obj, name = env.cfg, k  # dotted keys reach sub-configs, e.g. gait_var.sigma_clearance
+            while "." in name:
+                head, name = name.split(".", 1)
+                obj = getattr(obj, head)
+            if not hasattr(obj, name):
+                raise KeyError(f"env preset key {k} does not exist")
+            setattr(obj, name, v)
     if args_cli.std is not None:
         t.override_std = args_cli.std
     out = run_dir(env.rb, "teacher", args_cli.tag)

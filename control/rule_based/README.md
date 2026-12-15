@@ -36,6 +36,7 @@ rule-based 過程中發現的機器人問題記到 `docs/backlog.md`（原 `hard
 | 4. 正式評估 | `tools\isaacpy.cmd control\rule_based\evaluate.py --params <json> --episodes 100 --push` | `eval*`：stats.json、episodes_*.pt |
 | 5. 評估影片 | `tools\isaacpy.cmd control\rule_based\record_videos.py --params <json> --enable_cameras` | `videos_*`：慢／中／快＋失敗案例，HUD 格式依 `/eval-video` |
 | 6. 老師審查影片（v3 起） | `tools\isaacpy.cmd control\rule_based\review_videos.py --params <json> --scenario flat_slow_v1 --enable_cameras` | `videos_review_*`：每個指令一段四視角影片（斜前方＋HUD、俯視重心圖、側面、正面低角度）、`review.md`／`review.json`（步態品質指標）。**給使用者看過、通過後才進入訓練** |
+| 6b. sim2real student 四視角（12-15） | `... review_videos.py --sim2real --agent student:<student.pt> --scenario flat_delay_slow_v2 --cases 0.045@1.0 --enable_cameras` | 輸出到 `outputs/robot_v<N>/control/sim2real/videos_review_<tag>_*`（210 維可部署觀測，介面 v2） |
 
 run 資料夾名稱含日期與時間，已存在時程式會停下來（`runs.py`），不會覆寫。實驗一的 `sweep.py`（格點掃描）沒有移植：參數超過 10 個時格點掃描無效，直接用 CEM。
 

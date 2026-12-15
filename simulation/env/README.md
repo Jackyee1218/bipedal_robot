@@ -76,7 +76,7 @@
 
 **步態變化**（`gait_var`，2026-10-06）：每 3–6 秒重新抽一次指令（速度、步頻、離地高度），含原地踏步（`zero_speed_prob`）與站立（`stand_prob`，步頻 0、時鐘停止）；開啟時步態時鐘改為積分（相位 += f·dt），換頻率時不跳相位。
 
-**新增獎勵項**（預設權重 0，不影響 `flat_pipeline`）：`lateral_vel_avg`（側向速度經 τ = 1 s 低通後平方，取代看不到的側向位置懲罰；sim2real 第五輪 −300）、`clearance`（擺動腳最高點與離地高度指令的差）。
+**新增獎勵項**（預設權重 0，不影響 `flat_pipeline`）：`lateral_vel_avg`（側向速度經 τ = 1 s 低通後平方，取代看不到的側向位置懲罰；sim2real 第五輪 −300）、`clearance`（擺動腳最高點與離地高度指令的差）。robot v3 sim2real 第 5 輪（2026-12-15）再加兩項（只在有權重時計算）：`swing_height`（時鐘排定的擺動期間，每幀比較腳高與 `swing_height_target`·sin(πs) 的高斯分數；按幀計分，多踏步不加分，取代按著地加總會被碎步鑽漏洞的 `clearance`）、`cp_margin`（單腳支撐時捕捉點在支撐腳內緣內側不到 `cp_margin_target` 的距離，定義同 `gait_quality` 的抬腳瞬間裕度）。
 
 **場景**（`scenarios.py`）：具名、帶版本的設定組合。**被正式 run 用過的場景不可修改，要改就新增 `_v2`**（使用者 2026-10-06 規則）。
 

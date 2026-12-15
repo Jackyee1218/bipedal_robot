@@ -28,6 +28,8 @@ parser.add_argument("--agent", type=str, required=True,
                     help="teacher[:params.json], policy:<ckpt> (03 model or v2 teacher) or student:<ckpt>.")
 parser.add_argument("--tag", type=str, default="")
 parser.add_argument("--no_push", action="store_true")
+parser.add_argument("--gait_quality", action="store_true",
+                    help="Record the simulation/gait_quality.py metrics (on by default from robot v3; for older robots).")
 parser.add_argument("--compare", type=str, default=None, help="Reference stats.json for the regression check.")
 parser.add_argument("--episodes", type=int, default=None, help="Override the fixed set size (default EvalCfg.episodes = 100).")
 parser.add_argument("--push_speed", type=float, default=None, help="Push-test speed [m/s] (default EvalCfg.push_speed).")
@@ -50,6 +52,8 @@ from sim2real.agents import load_agent_v2, obs_version_for  # noqa: E402
 def main():
     cfg = PipelineCfg()
     e = cfg.eval
+    if args_cli.gait_quality:
+        e.gait_quality = True
     if args_cli.episodes:
         e.episodes = args_cli.episodes
     if args_cli.push_speed is not None:

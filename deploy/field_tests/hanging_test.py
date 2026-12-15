@@ -55,6 +55,8 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
     # v3 = round 2 student_v3tightvx (best with the measured servo delay); v3r1 = round 1 student_v3 (fallback).
     "v3": {"robot": 3, "build": "20261215_061558", "freq": 1.0, "vx": 0.045},
     "v3r1": {"robot": 3, "build": "20261215_034906", "freq": 1.0, "vx": 0.045},
+    # v3r5 = round 5 student_v3swing (2026-12-15: lifts the feet ~14 mm, capture point over the stance foot before lift-off)
+    "v3r5": {"robot": 3, "build": "20261215_145337", "freq": 1.0, "vx": 0.045},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run

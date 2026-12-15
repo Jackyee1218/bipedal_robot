@@ -440,6 +440,54 @@ class BipedWalkEnv(DirectRLEnv):
         lateral = -torch.sin(yaw) * d[:, 0] + torch.cos(yaw) * d[:, 1]
         return lateral - rb.FOOT_WIDTH
 
+    def _swing_window(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Progress s through each foot's gait-clock swing window and whether the foot is inside it, shapes [N, 2]."""
+        phase = self.gait_phase.unsqueeze(1) + torch.tensor([0.0, 0.5], device=self.device)
+        s = torch.remainder(phase - self.cfg.gait_swing_start, 1.0) / self.cfg.gait_swing_frac
+        in_swing = s < 1.0
+        if self._gait_var_on:
+            in_swing = in_swing & (self.gait_freq > 0).unsqueeze(1)
+        return s.clamp(max=1.0), in_swing
+
+    def _swing_height_match(self) -> torch.Tensor:
+        """Sum over feet inside their swing window of exp(-((h - target sin(pi s)) / sigma)^2), h = foot height over the
+        other foot [m], shape [N]. Per control step: stepping more often than the clock does not pay."""
+        s, in_swing = self._swing_window()
+        z = self.robot.data.body_pos_w.torch[:, self._foot_body_ids, 2]
+        rel = z - z.flip(-1)
+        err = (rel - self.cfg.swing_height_target * torch.sin(math.pi * s)) / self.cfg.sigma_swing_height
+        return (torch.exp(-err * err) * in_swing.float()).sum(-1)
+
+    def _cp_margin_deficit(self) -> torch.Tensor:
+        """In single support: min(max(cp_margin_target - margin, 0), 0.05) [m], else 0, shape [N]. margin = lateral distance
+        of the capture point (whole-body CoM + v sqrt(z/g)) inside the inner edge of the stance sole, in the heading frame
+        (same definition as simulation/gait_quality.py)."""
+        d, rb = self.robot.data, self.rb
+        if not hasattr(self, "_cp_cache"):  # body masses after the startup randomisation; sole corners in the foot frame
+            half_l, half_w, off, zs = rb.FOOT_LENGTH_FWD, rb.FOOT_WIDTH / 2, rb.FOOT_LATERAL_OFFSET, -rb.ANKLE_HEIGHT
+            corners = [[[sx * half_l, s_ * off + sy * half_w, zs] for sx in (1, -1) for sy in (1, -1)] for s_ in (1.0, -1.0)]
+            self._cp_cache = (d.body_mass.torch.to(self.device), torch.tensor(corners, device=self.device),
+                              math.sqrt(rb.WHOLE_BODY_COM_HEIGHT / 9.81))
+        mass, corners, tc = self._cp_cache
+        msum = mass.sum(1, keepdim=True)
+        com = (d.body_com_pos_w.torch * mass.unsqueeze(-1)).sum(1) / msum
+        vcom = (d.body_com_lin_vel_w.torch * mass.unsqueeze(-1)).sum(1) / msum
+        h = d.heading_w.torch
+        ch, sh = torch.cos(h), torch.sin(h)
+        xi_y = (-sh * com[:, 0] + ch * com[:, 1]) + (-sh * vcom[:, 0] + ch * vcom[:, 1]) * tc
+        pos = d.body_link_pos_w.torch[:, self._foot_body_ids]  # [N, 2, 3]
+        quat = d.body_link_quat_w.torch[:, self._foot_body_ids].unsqueeze(2).expand(-1, -1, 4, -1)  # xyzw
+        v = corners.unsqueeze(0).expand(quat.shape[0], -1, -1, -1)
+        xyz, qw = quat[..., :3], quat[..., 3:4]
+        t = 2.0 * torch.cross(xyz, v, dim=-1)
+        cw = pos.unsqueeze(2) + v + qw * t + torch.cross(xyz, t, dim=-1)  # [N, 2, 4, 3]
+        cy = -sh.view(-1, 1, 1) * cw[..., 0] + ch.view(-1, 1, 1) * cw[..., 1]
+        margin_st = torch.stack((xi_y - cy[:, 0].min(-1).values, cy[:, 1].max(-1).values - xi_y), 1)
+        contact = self.foot_in_contact()
+        single = contact[:, 0] ^ contact[:, 1]
+        margin = margin_st.gather(1, torch.where(contact[:, 0], 0, 1).view(-1, 1))[:, 0]
+        return (self.cfg.cp_margin_target - margin).clamp(0.0, 0.05) * single.float()
+
     def _get_rewards(self) -> torch.Tensor:
         c, w = self.cfg, self.cfg.rewards
         v = self.base_lin_vel
@@ -476,6 +524,10 @@ class BipedWalkEnv(DirectRLEnv):
         if w.joint_vel_near_cap != 0.0:
             cap = c.dr.actuator_velocity_limit or self.rb.LEG_VELOCITY_LIMIT
             terms["joint_vel_near_cap"] = (self.leg_vel.abs() / cap - 0.8).clamp_min(0).sum(-1)
+        if w.swing_height != 0.0:  # robot v3 round 5: clock-scheduled swing-foot height profile
+            terms["swing_height"] = self._swing_height_match()
+        if w.cp_margin != 0.0:  # robot v3 round 5: capture point over the stance sole in single support
+            terms["cp_margin"] = self._cp_margin_deficit()
         reward = torch.zeros_like(self.cmd_vx)
         for k, val in terms.items():
             r = getattr(w, k) * val * self.step_dt

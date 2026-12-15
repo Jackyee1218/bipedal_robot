@@ -67,6 +67,16 @@ class RewardWeightsCfg:
     joint_vel_near_cap: float = 0.0
     """sum over joints of max(|qd| / cap - 0.8, 0) (cap = ``dr.actuator_velocity_limit`` or the robot's velocity limit;
     robot v3: margin for a sagging supply). Only computed when weighted."""
+    swing_height: float = 0.0
+    """sum over feet inside their gait-clock swing window of exp(-((foot height over the other foot - h(s)) / sigma)^2),
+    h(s) = ``swing_height_target`` * sin(pi s), s = progress through the window (robot v3 sim2real round 5, 2026-12-15:
+    replaces the per-touchdown ``clearance``, which paid extra steps -> shuffling). Per control step, so extra steps do
+    not pay. Only computed when weighted; 0 keeps the 03 reward."""
+    cp_margin: float = 0.0
+    """in single support, min(max(``cp_margin_target`` - margin, 0), 0.05) [m]; margin = lateral distance of the
+    capture point xi = CoM + v_CoM sqrt(z/g) (whole body) inside the inner edge of the stance sole (as ``q_liftoff_margin``
+    in simulation/gait_quality.py; robot v3 round 5: shift the weight over the stance foot before lifting). Only
+    computed when weighted (negative weight = penalty)."""
     gait_contact: float = 2.0
     """mean over feet of [contact state == clock schedule] (in the air inside the foot's swing window of the
     gait clock, on the ground outside it); added 2026-09-22 (user decision) because PPO drifted away from
@@ -254,6 +264,12 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     input). None keeps the 03 behaviour; ``gait_var.clearance_range`` (sampled targets) takes precedence when set."""
     feet_gap_target: float = 0.010
     """[m] lateral sole gap below which the ``feet_gap`` term penalises."""
+    swing_height_target: float = 0.020
+    """[m] mid-swing foot height of the ``swing_height`` reward profile."""
+    sigma_swing_height: float = 0.010
+    """[m] width of the ``swing_height`` reward."""
+    cp_margin_target: float = 0.005
+    """[m] capture-point margin inside the stance sole below which the ``cp_margin`` term penalises."""
     rated_torque: float = 0.294
     """[N m] continuous torque of the HD-1910-C001 servo (``torque_over_rated`` term)."""
 
