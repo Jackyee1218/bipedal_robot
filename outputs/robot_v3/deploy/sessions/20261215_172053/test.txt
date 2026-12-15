@@ -1,0 +1,1 @@
+hanging_test play place=hang model=v3r5 build=20261215_171825 PLAY 0.5 x1: gait 8.1 s, about 11.1 s with the ramps
