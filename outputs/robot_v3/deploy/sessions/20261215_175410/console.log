@@ -1,0 +1,14 @@
+1797328450.996 >> ALIGN
+1797328451.061 ALIGN aligned=1 bad_joint=none
+1797328451.997 >> INIT
+1797328452.183 ACK INIT
+1797328452.246 TORQUE ON
+1797328452.431 TORQUE OFF TORQUE_OFF_VERIFIED state=FAULT fault=OVERRUN joint=-1
+1797328453.051 >> STATUS
+1797328453.112 STATUS BIPED_V2_RUNTIME 0.2 state=FAULT fault=OVERRUN joint=-1 torque=0 calib_verified=1 imu=1 sync_read=0 aligned=1 loop_us=32529 bus_us=30844 ctl_us=6 bus_fail=98 vmin=7.4 tmax=29 policy=int8 imu_chip=MPU6050 walk_target_deg_s=60.0
+1797328453.112 >> STOP
+1797328453.173 POSE left_hip_roll=1288/-2.7deg left_hip_pitch=755/-2.3deg left_knee=662/7.9deg left_ankle_pitch=1242/3.5deg right_hip_roll=3023/-4.5deg right_hip_pitch=3901/-5.8deg right_knee=449/12.2deg right_ankle_pitch=528/4.4deg tail_yaw=2223/-8.3deg tail_pitch=1022/-48.1deg
+1797328453.173 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_172813 playback=1
+1797328453.173 IMU gravity=-0.104 -0.146 -0.984 heading_deg=-27.2
+1797328453.173 ACK STOP
+1797328453.672 ## RESULT stopped: STATUS BIPED_V2_RUNTIME 0.2 state=FAULT fault=OVERRUN joint=-1 torque=0 calib_verified=1 imu=1 sync_read=0 aligned=1 loop_us=32529 bus_us=30844 ctl_us=6 bus_fail=98 vmin=7.4 tmax=29 policy=int8 imu_chip=MPU6050 walk_target_deg_s=60.0

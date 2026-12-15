@@ -2,6 +2,64 @@
 
 實機測試的結果依日期記錄，新紀錄加在最上面。**伺服供電：2026-11-24 以前的紀錄都是舊的 HW-133A（3 A，已停用），2026-11-25 起是 SD026**（[`power_supply.md`](power_supply.md)）。從 `README.md` 拆出（2026-11-18）。發現的問題同步記到 [`docs/backlog.md`](../docs/backlog.md)，進度記到 [`docs/progress.md`](../docs/progress.md)。
 
+## 2026-12-15：robot v3 落地重測在 INIT 觸發控制週期超時
+
+- `outputs/robot_v3/deploy/sessions/20261215_175410/` 在 `INIT` 開扭矩後約 0.19 秒回報 `OVERRUN` 與 `TORQUE_OFF_VERIFIED`，未進入 `WALK`。故障時 `sync_read=0`、`loop_us=32529`、`bus_us=30844`，最低伺服電壓 7.4 V。
+- 扭矩關閉後用 `BUSTEST 12` 檢查逐顆與同步模式。平均分別為 30.836 ms 與 6.350 ms，兩者均 12／12 成功。修正版已建置，讓 `INIT` 在逐顆模式時重試同步讀取；若仍只能逐顆讀取且單次讀取已達 20 ms，會在開啟扭矩前回報錯誤。
+- 前一次 `20261215_175330` 也停在 `INIT`，同樣回報 `OVERRUN`、`sync_read=0`、最低 7.5 V。使用者重啟後，在原限速韌體 `20261215_172813` 上讀到 `sync_read=1`、`bus_fail=0`、`loop_us=8032`、`bus_us=6359`、`torque=0`、`fault=NONE`。這次只讀狀態。
+
+## 2026-12-15：robot v3 落地 20 秒，使用者觀察幾乎原地踏步
+
+- `outputs/robot_v3/deploy/sessions/20261215_174837/` 使用限速版 `20261215_172813`，指令 0.045 m/s、1.0 Hz，6.5 V 低壓保護。控制器完成 20 秒 `WALK` 後回到站姿，並回報 `TORQUE_OFF_VERIFIED state=OFF fault=NONE`。
+- 使用者觀察幾乎都在原地踏步，且腳尖看起來未離地，並回報當時實機整重約 680 g。未量測前進距離或側向偏移。關節遙測與足底位置估算見 [`docs/results.md`](../docs/results.md) 的 v3 落地測試。
+
+## 2026-12-15：robot v3 首次落地 1 秒閉迴路
+
+- `outputs/robot_v3/deploy/sessions/20261215_174506/` 使用限速版 `20261215_172813`，地上模式，指令 0.045 m/s、1.0 Hz、1 秒，6.5 V 低壓保護。沿用上輪回報的 23 g 附加配重。
+- 控制器收到 `ACK WALK`、`ACK STAND`，停止後確認 `TORQUE_OFF_VERIFIED state=OFF fault=NONE`。使用者確認走路時有放手。步態目視、實際前進與側向距離待補。分段遙測見 [`docs/results.md`](../docs/results.md)。
+
+## 2026-12-15：robot v3 尾端附加配重 46 g／23 g 對照
+
+- 使用者確認 `20261215_173344` 當時在既有尾骨與尾端支架上加掛 46 g，改用 23 g 後重跑成 `20261215_174053`。兩次使用 `20261215_172813`，懸空、0.045 m/s、1.0 Hz、3 秒、低壓保護 6.5 V，均完成且板子回報 `TORQUE_OFF_VERIFIED state=OFF fault=NONE`。配重數字為加掛件的重量，未包含支架。
+- 結果見 [`docs/results.md`](../docs/results.md) 的 v3 實機懸空測試。每個重量只跑一次，未量測落地步態。
+
+## 2026-12-15：robot v3 限速版完成 3 秒懸空走路
+
+- `outputs/robot_v3/deploy/sessions/20261215_173344/` 使用 `20261215_172813`，設定 0.045 m/s、1.0 Hz，完成 3 秒 `WALK` 並回到 `STAND`。板子回報 `ACK STOP`、`TORQUE_OFF_VERIFIED state=OFF fault=NONE`。最低電壓為尾巴兩軸的 6.7 V，距低壓停機門檻 0.2 V。
+
+## 2026-12-15：robot v3 限速版完成 1 秒懸空起步
+
+- `outputs/robot_v3/deploy/sessions/20261215_173130/` 使用限速版 `20261215_172813`，以 0.045 m/s、1.0 Hz 指令走 1 秒。完成後回到 `STAND`，再收到 `ACK STOP` 及 `TORQUE_OFF_VERIFIED state=OFF fault=NONE`。
+- `WALK` 共有 53 筆遙測，第一筆與全步態的最大相鄰目標變化皆約 1.2°。最低電壓 6.8 V，出現在尾巴兩軸，高於停機門檻 0.3 V。結果摘要見 [`docs/results.md`](../docs/results.md)。
+
+## 2026-12-15：robot v3 懸空限速版燒錄確認
+
+- 使用者確認後，燒錄 `20261215_172813` 並從 `COM3` 驗證。`walk_target_deg_s=60.0`、`imu=1`（MPU6050）、`sync_read=1`、`aligned=1`、`bus_fail=0`、`state=OFF`、`torque=0`。伺服掃描 10／10，7.5–7.7 V、23–26 °C，本次未開扭矩。
+
+## 2026-12-15：robot v3 首次懸空閉迴路走路因低壓中止
+
+- `outputs/robot_v3/deploy/sessions/20261215_172306/` 使用 `20261215_171825`，在 `STAND` 後接受 `WALK 0.045 1.0`。主機於 0.13 秒收到 `fault=VOLTAGE` 和 `TORQUE_OFF_VERIFIED`，當時尾巴 pitch 的回報電壓最低 4.5 V，關扭矩後次筆回到 7.5 V。
+- 相鄰的 `STAND` 與第一筆 `WALK` 遙測顯示尾巴 pitch 目標差 +20.56°、左膝 +5.11°、左踝 −3.28°。下一筆韌體時間戳相隔 59 ms，電流原始值加總從 273 升到 3881。既有報表把 `FAULT` 當下清為 0 的目標算成追隨誤差，後續報表已改成只從有效目標的幀計算誤差。原報表和遙測保留。
+
+## 2026-12-15：robot v3 完成懸空半速回放
+
+- `outputs/robot_v3/deploy/sessions/20261215_172053/` 使用第 5 輪韌體 `20261215_171825`。收到 `ALIGN aligned=1`，由 `INIT` 進入 `STAND`，完成 `PLAY 0.5 × 1`。結束時板子回報 `ACK STOP` 和 `TORQUE OFF TORQUE_OFF_VERIFIED state=OFF fault=NONE`。
+- 數字摘要見 [`docs/results.md`](../docs/results.md) 的 v3 實機回放。站姿與回放的目視結果待現場確認。
+
+## 2026-12-15：robot v3 USB 連線、燒錄與關節 ID／方向
+
+- Windows 可開啟 `COM3`，原韌體對 `STATUS` 回傳 `WIFI DIAG`。經使用者確認後燒錄第 5 輪 `20261215_145337`。重啟後回報 `BIPED_V2_RUNTIME 0.2`、`student_v3swing_20261215_123828`、`OFF`、`fault=NONE`。
+- 扭矩關閉時掃描到 10／10 顆伺服，電壓 7.6–7.8 V，溫度 23–28 °C。初次連續手動量測中斷，補讀原始資料後只能辨認 3 段。改為單關節模式後，10／10 個關節的 ID 與方向都符合 `robot_v3.json`。以髖側擺、髖前後擺、膝、踝的順序記錄，右腿為 `1/+`、`2/+`、`7/+`、`8/−`，左腿為 `5/+`、`6/−`、`3/−`、`4/+`，尾巴左右與上下分別是 `9/−`、`10/−`。
+- 原始資料與報表位於 `outputs/robot_v3/deploy/calibration/`，單關節通過的報表分別是 `probe_20261215_164104`、`164359`、`164542`、`164636`、`164804`、`164829`、`164850`、`164915`、`164951`、`165016`（後九筆同樣使用 `probe_20261215_` 前綴）。這次驗證止於扭矩關閉，尚待確認零點、出力與負載下電壓。
+
+## 2026-12-15：robot v3 首次懸空回放停在初始化
+
+- `outputs/robot_v3/deploy/sessions/20261215_165156/console.log`：`ALIGN` 成功，`INIT` 有 `ACK`，接著 25 秒內維持 `state=OFF`、`torque=0`、`imu=0`、`aligned=1`、`bus_fail=0`，最低伺服電壓約 7.5 V。程式逾時送出 `STOP` 並收到 `ACK STOP`。
+- 初始化進入站姿前需要有效 IMU 資料。此次韌體初始化 SPI0 的 BMI270，燒錄前的診斷韌體則曾回報 `imu=MPU6050 imu_ready=1`。使用者確認實機使用 MPU6050，SDA 接 GPIO40、SCL 接 GPIO41（[`docs/backlog.md`](../docs/backlog.md) #33）。
+- 改燒 `20261215_170339` 時，Windows PowerShell 曾無法載入 `Get-FileHash`；改用 .NET 直接計算 UF2 的 SHA-256 後燒錄成功。讀到 `imu=1`、`imu_chip=MPU6050`、`torque=0`、`OFF`，重力向量 `(0.041, 0.114, 0.993)`，當時的機身姿勢待確認。伺服掃描 0／10，待確認伺服電源與接線。
+- 使用者確認機身直立懸掛，並接上伺服電源。重測掃描回應 10／10，電壓 7.5–7.7 V、溫度 22–25 °C、扭矩全關。直立時重力向量 `(0.044, 0.120, +0.992)`，與機身座標預期的 Z 約 −1 相反。`STATUS` 的 `sync_read=0`、`aligned=0` 仍需在伺服供電時重新初始化確認。
+- 用原韌體量得機頭上仰 `(0.056, 0.715, 0.697)`、左側朝下 `(-0.552, 0.138, 0.823)`。配合直立值辨認出 MPU6050 感測器座標到機身座標為 `(-sensorX, sensorY, -sensorZ)`。燒錄軸向修正版 `20261215_171825` 後，直立重力實測 `(-0.008, -0.086, -0.996)`。板上回報 `imu=1`、`sync_read=1`、`aligned=1`、`bus_fail=0`、`torque=0`。伺服掃描 10／10，7.5–7.7 V、24–27 °C。
+
 ## 新供電驗證（使用者 2026-12-15 口頭回報，測試日期待補）
 
 - 使用者 2026-12-15 回報：robot v2 已用新的降壓模組 SD026 通過供電測試，「已經沒問題」。電壓、時間等數字未提供，待補（session 紀錄若有，在 laptop 的 `outputs/robot_v2/deploy/sessions/`）。
