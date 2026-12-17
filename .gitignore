@@ -56,10 +56,10 @@ tools/fw_toolchain.partial/
 # Must stay at the end of this file (later rules win over *.pt above). List: docs/architecture.md "outputs 白名單".
 !outputs/**/
 # student policies (+ their config and stats), used by deploy/export and for continuation training
-!outputs/robot_v*/control/sim2real/student_*/student.pt
-!outputs/robot_v*/control/sim2real/student_*/config.yaml
-!outputs/robot_v*/control/sim2real/student_*/stats.json
-!outputs/robot_v*/control/sim2real/student_*/history.json
+!outputs/robot_v*/control/sim2real/**/student_*/student.pt
+!outputs/robot_v*/control/sim2real/**/student_*/config.yaml
+!outputs/robot_v*/control/sim2real/**/student_*/stats.json
+!outputs/robot_v*/control/sim2real/**/student_*/history.json
 # on-board exports (policy_fp32.h, 4.9 MB, is only for comparison and stays local)
 !outputs/robot_v*/deploy/export_*/robot_config.h
 !outputs/robot_v*/deploy/export_*/policy_int8.h

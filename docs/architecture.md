@@ -87,7 +87,7 @@ outputs/                # robot_v<N>/{hardware, simulation, control/{rule_based,
 
 | 檔案 | 用途 |
 |---|---|
-| `robot_v*/control/sim2real/student_*/{student.pt, config.yaml, stats.json, history.json}` | 學生模型（約 1.1 MB）：匯出到芒果磚、之後接續訓練的起點 |
+| `robot_v*/control/sim2real/**/student_*/{student.pt, config.yaml, stats.json, history.json}` | 學生模型（約 1.1 MB）：匯出到芒果磚、之後接續訓練的起點 |
 | `robot_v*/deploy/export_*/{robot_config.h, policy_int8.h, playback.h, meta.json, golden_*.bin, student_int8.pt}` | 板上匯出：重新編譯韌體與 PC 單元測試需要（`policy_fp32.h` 4.9 MB 只用於比較，不進 git） |
 | `robot_v*/deploy/firmware_build/*/{biped_runtime.uf2, build_info.txt, size.txt}` | 編好的韌體：laptop 不需要工具鏈就能燒錄（`flash_firmware.ps1`、`hanging_test`） |
 | `robot_v*/deploy/sessions/**` | 實機測試紀錄（console log、遙測 CSV、報告）：laptop 測完 commit，desktop 拉下來分析；用 `deploy/viewer` 重播 |
