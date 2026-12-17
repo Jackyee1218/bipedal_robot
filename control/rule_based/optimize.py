@@ -18,11 +18,14 @@ keeps it away from shuffling (few steps, sliding feet).
 Gait-quality terms (robot v3 onward, backlog #31; ``simulation/gait_quality.py``, all 0 by default):
     - w_gap * (clip(touch_frac / 0.05, 0, 3) + clip((gap_target - gap_min) / gap_target, 0, 3))   feet apart
     - w_flat * clip(touchdown |roll| / 3 deg, 0, 3)                                               flat landing
-    - w_lift * clip(|swing apex - lift_target| / 5 mm, 0, 3)                                      fixed lift
+    - w_lift * clip(|swing apex - lift_target| / lift_norm, 0, lift_cap)  fixed lift (defaults 5 mm, 3)
     - w_cp * (clip(cp_out_frac / 0.1, 0, 3) + clip(-liftoff margin / 5 mm, 0, 3))                 capture point
     - w_slip * clip(stance slip / 20 mm/s, 0, 3)  (q_slip is world-frame since 2026-12-14; the v3 CEM runs before that read 3-10x higher)
     - w_fast * clip(fast_frac / 0.10, 0, 3)          any joint above 80 % of the servo speed cap (knee, tail)
     - w_torque * clip(over_rated_frac / 0.25, 0, 3)   any joint above the rated torque
+    - w_roll * clip((torso roll max - roll_target) / 2 deg, 0, 3)   small sway (robot v3 gait 2, 2026-12-16)
+    - w_tail * clip((tail yaw max - tail_target) / 5 deg, 0, 3)     small tail swing (robot v3 gait 2)
+``--bound name=lo:hi`` replaces a search range (robot v3 gait 2: cap the sway, lean and tail amplitudes).
 
 Output: ``outputs/robot_v<N>/control/rule_based/<tag>_<timestamp>/{history.json, best_params.json}``.
 
@@ -32,6 +35,7 @@ Usage:
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -64,10 +68,17 @@ parser.add_argument("--gap_target", type=float, default=0.005, help="Smallest wa
 parser.add_argument("--w_flat", type=float, default=0.0)
 parser.add_argument("--w_lift", type=float, default=0.0)
 parser.add_argument("--lift_target", type=float, default=0.020, help="Wanted swing apex [m].")
+parser.add_argument("--lift_norm", type=float, default=0.005, help="Apex error per unit of lift cost [m].")
+parser.add_argument("--lift_cap", type=float, default=3.0, help="Clip of the lift cost (3 saturates 15 mm off at 5 mm).")
 parser.add_argument("--w_cp", type=float, default=0.0)
 parser.add_argument("--w_slip", type=float, default=0.0)
 parser.add_argument("--w_fast", type=float, default=0.0)
 parser.add_argument("--w_torque", type=float, default=0.0)
+parser.add_argument("--w_roll", type=float, default=0.0)
+parser.add_argument("--roll_target", type=float, default=4.0, help="Largest torso roll without cost [deg].")
+parser.add_argument("--w_tail", type=float, default=0.0)
+parser.add_argument("--tail_target", type=float, default=15.0, help="Largest tail yaw without cost [deg].")
+parser.add_argument("--bound", action="append", default=[], help="name=lo:hi, replaces a search range.")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -135,13 +146,17 @@ def score_envs(ep: dict, episode_s: float) -> torch.Tensor:
             return torch.nan_to_num(ep[k], nan=worst)
         gap = (q("q_touch_frac", 1.0) / 0.05).clamp(0, 3) + ((a.gap_target - q("q_gap_min", -1.0)) / a.gap_target).clamp(0, 3)
         flat = (q("q_td_roll", 1.0) / 0.0524).clamp(0, 3)
-        lift = ((q("q_apex_mean", 0.0) - a.lift_target).abs() / 0.005).clamp(0, 3)
+        lift = ((q("q_apex_mean", 0.0) - a.lift_target).abs() / a.lift_norm).clamp(0, a.lift_cap)
         cp = (q("q_cp_out_frac", 1.0) / 0.1).clamp(0, 3) + (-q("q_liftoff_margin", -1.0) / 0.005).clamp(0, 3)
         slip = (q("q_slip", 1.0) / 0.02).clamp(0, 3)
         fast = (q("q_fast_frac", 1.0) / 0.10).clamp(0, 3)
         torque = (q("q_over_rated_frac", 1.0) / 0.25).clamp(0, 3)
         score = (score - a.w_gap * gap - a.w_flat * flat - a.w_lift * lift - a.w_cp * cp - a.w_slip * slip
                  - a.w_fast * fast - a.w_torque * torque)
+        if a.w_roll or a.w_tail:
+            roll = ((q("q_torso_roll_max", 1.0) - math.radians(a.roll_target)) / math.radians(2.0)).clamp(0, 3)
+            tail = ((q("q_tail_yaw_max", 1.0) - math.radians(a.tail_target)) / math.radians(5.0)).clamp(0, 3)
+            score = score - a.w_roll * roll - a.w_tail * tail
     return score
 
 
@@ -171,6 +186,11 @@ def evaluate(env, ctrl, names, cand: torch.Tensor, envs_per: int, episode_s: flo
 
 def main():
     torch.manual_seed(args_cli.seed)
+    for b in args_cli.bound:
+        k, v = b.split("=", 1)
+        if k not in BOUNDS:
+            raise KeyError(f"unknown bound {k!r}")
+        BOUNDS[k] = tuple(float(x) for x in v.split(":"))
     names = list(BOUNDS)
     lo = torch.tensor([BOUNDS[n][0] for n in names])
     hi = torch.tensor([BOUNDS[n][1] for n in names])

@@ -303,6 +303,9 @@ class BipedWalkEnv(DirectRLEnv):
             keep = torch.rand(self.num_envs, device=self.device) < self.cfg.dr.action_drop_prob
             keep &= self.episode_length_buf > 0
             new_target = torch.where(keep.unsqueeze(-1), self.q_target, new_target)
+        if self._rate_k is not None:  # dr.target_rate_limit (firmware ramp after reset)
+            lim = self._rate_k[self.episode_length_buf.clamp_max(self._rate_k.numel() - 1)].unsqueeze(-1)
+            new_target = self.q_target + (new_target - self.q_target).clamp(-lim, lim)
         self.q_target[:] = new_target
 
     def _apply_action(self):
@@ -528,6 +531,12 @@ class BipedWalkEnv(DirectRLEnv):
             terms["swing_height"] = self._swing_height_match()
         if w.cp_margin != 0.0:  # robot v3 round 5: capture point over the stance sole in single support
             terms["cp_margin"] = self._cp_margin_deficit()
+        if w.roll_excess != 0.0:  # robot v3 gait 2: torso roll beyond roll_free
+            roll = torch.asin(self.projected_gravity[:, 1].clamp(-1.0, 1.0)).abs()
+            terms["roll_excess"] = (roll - c.roll_free).clamp_min(0)
+        if w.tail_motion != 0.0:  # robot v3 gait 2: tail swing amplitude (the last two action joints are the tail)
+            tail = self.leg_pos[:, -2:] - self.default_leg_pos[:, -2:]
+            terms["tail_motion"] = torch.square(tail[:, 0]) + torch.square(tail[:, 1] - c.tail_pitch_ref)
         reward = torch.zeros_like(self.cmd_vx)
         for k, val in terms.items():
             r = getattr(w, k) * val * self.step_dt
@@ -594,6 +603,17 @@ class BipedWalkEnv(DirectRLEnv):
     def _init_runtime_randomisation(self):
         """Buffers for the per-episode items of ``cfg.dr``; everything stays None when they are off."""
         dr, n, dev = self.cfg.dr, self.num_envs, self.device
+        if dr.tail_tip_mass is not None or dr.base_com_x_shift is not None:
+            self._apply_mass_layout()
+        if dr.foot_friction_low_mix is not None:
+            self._apply_low_friction_mix()
+        self._rate_k = None
+        if dr.target_rate_limit is not None:
+            rl = dr.target_rate_limit
+            k = torch.arange(int(rl["slow_ticks"]) + int(rl["ramp_ticks"]) + 1, device=dev, dtype=torch.float32)
+            s = ((k - int(rl["slow_ticks"])) / max(int(rl["ramp_ticks"]), 1)).clamp(0.0, 1.0)
+            dps = rl["slow_dps"] + (rl["fast_dps"] - rl["slow_dps"]) * s * s * (3.0 - 2.0 * s)
+            self._rate_k = torch.deg2rad(dps) * self.step_dt  # max target change per control step, by step index
         self._delay_hist = self._delay = None
         if dr.action_delay_phys_steps is not None:
             d_max = int(dr.action_delay_phys_steps[1])
@@ -603,7 +623,8 @@ class BipedWalkEnv(DirectRLEnv):
         self._act_defaults = [(a.stiffness.clone(), a.damping.clone(), a.effort_limit.clone()) for a in self._actuators]
         self._obs_noise = None
         noise = {"base_ang_vel": dr.obs_noise_ang_vel, "projected_gravity": dr.obs_noise_gravity,
-                 "joint_pos_rel": dr.obs_noise_joint_pos, "joint_vel": dr.obs_noise_joint_vel}
+                 "joint_pos_rel": dr.obs_noise_joint_pos, "joint_vel": dr.obs_noise_joint_vel,
+                 "last_action": dr.obs_noise_last_action}
         if any(v is not None for v in noise.values()):
             self._obs_noise = torch.zeros(self.layout.dim, device=dev)
             for k, v in noise.items():
@@ -619,6 +640,57 @@ class BipedWalkEnv(DirectRLEnv):
             self._hist = torch.zeros(n, self.layout2.history, self.layout2.frame_dim, device=dev)
             self._mass_scale = self.robot.data.body_mass.torch.sum(-1) / float(self.rb.TOTAL_MASS)
             self._foot_friction = self._read_foot_friction()
+
+    def _apply_mass_layout(self):
+        """``dr.tail_tip_mass`` / ``dr.base_com_x_shift``: per-env tail tip mass and base CoM x shift (after the startup
+        mass / CoM events, so they compose with ``mass_scale`` / ``base_com_offset``)."""
+        dr, n, dev, rob = self.cfg.dr, self.num_envs, self.device, self.robot
+        masses = rob.data.body_mass.torch.clone()
+        coms = rob.data.body_com_pose_b.torch.clone()
+        inertias = rob.data.body_inertia.torch.clone()
+        if dr.tail_tip_mass is not None:
+            tip = rob.find_bodies(self.rb.TAIL_JOINT_NAMES[-1] + "_link")[0][0]
+            new_tip = torch.empty(n, device=dev).uniform_(*dr.tail_tip_mass)
+            m0 = masses[:, tip]
+            dm = (float(self.rb.TAIL_TIP_MASS) - new_tip) * m0 / float(self.robot.data.default_mass.torch[0, tip])  # mass_scale
+            x_tip = -float(self.rb.TAIL_LENGTH)
+            coms[:, tip, 0] = (m0 * coms[:, tip, 0] - dm * x_tip) / (m0 - dm)
+            masses[:, tip] = m0 - dm
+            inertias[:, tip] *= ((m0 - dm) / m0).unsqueeze(-1)
+            # the rod's inertia about its own axis is ~7e-8 kg m^2: PhysX's float diagonalisation then returned tiny negative
+            # principal values ("setMassSpaceInertiaTensor: components must be non-negative"); a 2e-7 floor on the diagonal
+            # (Iyy / Izz ~8e-4) removes them
+            inertias[:, tip, [0, 4, 8]] += 2e-7
+        if dr.base_com_x_shift is not None:
+            base = rob.find_bodies(self.rb.BASE_BODY_NAME)[0][0]
+            coms[:, base, 0] += torch.empty(n, device=dev).uniform_(*dr.base_com_x_shift)
+        env_ids = torch.arange(n, device=dev, dtype=torch.int32)
+        body_ids = torch.arange(rob.num_bodies, device=dev, dtype=torch.int32)
+        rob.set_masses_index(masses=masses, body_ids=body_ids, env_ids=env_ids)
+        rob.set_inertias_index(inertias=inertias, body_ids=body_ids, env_ids=env_ids)
+        rob.set_coms_index(coms=coms, body_ids=body_ids, env_ids=env_ids)
+
+    def _apply_low_friction_mix(self):
+        """``dr.foot_friction_low_mix``: a fraction of the envs gets one low friction value on all its foot shapes."""
+        import warp as wp
+
+        frac, lo, hi = self.cfg.dr.foot_friction_low_mix
+        assert self.cfg.dr.foot_friction is not None, "foot_friction_low_mix needs foot_friction (multiply combine mode)"
+        n = self.num_envs
+        env_ids = torch.nonzero(torch.rand(n) < float(frac)).squeeze(-1).to(torch.int32)
+        if env_ids.numel() == 0:
+            return
+        view = self.robot.root_view
+        shapes = [self.robot._physics_sim_view.create_rigid_body_view(lp).max_shapes for lp in view.link_paths[0]]
+        mats = wp.to_torch(view.get_material_properties()).clone()  # [N, shapes, 3], CPU
+        buckets = lo + (hi - lo) * torch.arange(16, dtype=torch.float32) / 15.0  # PhysX limits unique materials
+        mu = buckets[torch.randint(0, 16, (env_ids.numel(),))]
+        for nm in self.rb.FOOT_BODY_NAMES:
+            b = self.robot.find_bodies(nm)[0][0]
+            s0 = sum(shapes[:b])
+            mats[env_ids.long(), s0:s0 + shapes[b], 0] = mu.unsqueeze(-1)
+            mats[env_ids.long(), s0:s0 + shapes[b], 1] = mu.unsqueeze(-1)
+        view.set_material_properties(wp.from_torch(mats, dtype=wp.float32), wp.from_torch(env_ids, dtype=wp.int32))
 
     def _read_foot_friction(self) -> torch.Tensor:
         """Mean static friction of the foot shapes per env (after the startup material randomisation)."""

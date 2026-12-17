@@ -24,7 +24,7 @@ def git_commit(root: Path) -> str:
 def run_dir(rb, stage: str, tag: str = "") -> Path:
     """``outputs/robot_v<N>/control/sim2real/<stage>[_<tag>]_<YYYYMMDD_HHMMSS>/`` (never overwritten)."""
     name = stage + (f"_{tag}" if tag else "") + f"_{time.strftime('%Y%m%d_%H%M%S')}"
-    path = Path(rb.TEST_ROOT) / "control" / "sim2real" / name
+    path = Path(rb.TEST_ROOT) / "control" / "sim2real" / getattr(rb, "GAIT_VARIANT", "") / name
     path.mkdir(parents=True, exist_ok=False)
     return path
 

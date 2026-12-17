@@ -77,6 +77,12 @@ class RewardWeightsCfg:
     capture point xi = CoM + v_CoM sqrt(z/g) (whole body) inside the inner edge of the stance sole (as ``q_liftoff_margin``
     in simulation/gait_quality.py; robot v3 round 5: shift the weight over the stance foot before lifting). Only
     computed when weighted (negative weight = penalty)."""
+    roll_excess: float = 0.0
+    """max(|torso roll| - ``roll_free``, 0) [rad] (robot v3 gait 2, 2026-12-16: PPO round 2 grew the sway 3.9 -> 5.4 deg against the
+    small-sway request; ``orientation`` also pays for the commanded pitch / roll it needs). Only computed when weighted."""
+    tail_motion: float = 0.0
+    """dyaw^2 + (dpitch - ``tail_pitch_ref``)^2 [rad^2], d = from the default pose (robot v3 gait 2: small tail swing; PPO round 2 grew it 11.9 -> 14.5 deg).
+    Only computed when weighted."""
     gait_contact: float = 2.0
     """mean over feet of [contact state == clock schedule] (in the air inside the foot's swing window of the
     gait clock, on the ground outside it); added 2026-09-22 (user decision) because PPO drifted away from
@@ -113,6 +119,9 @@ class DomainRandCfg:
     """Std of Gaussian noise on the joint position observation [rad]."""
     obs_noise_joint_vel: float | None = None
     """Std of Gaussian noise on the joint velocity observation [rad/s]."""
+    obs_noise_last_action: float | None = None
+    """Std of Gaussian noise on the last-action observation [action units]. Robot v3 gait 2 (2026-12-16): the field
+    tests showed the tail pitch held high through the policy's own last action (log_robot_v3.md 12-16)."""
     heading_bias: float | None = None
     """Per-episode constant bias of the heading-error observation, uniform in +-value [rad] (IMU yaw offset)."""
     joint_offset: tuple[float, float] | None = None
@@ -134,6 +143,21 @@ class DomainRandCfg:
     hardest level), ``levels``, ``cols``, ``tile_size`` ((x, y) [m]), ``robots_per_tile``, ``horizontal_scale`` [m],
     ``init_level_max``, ``curriculum`` (bool: promote / demote robots between levels at reset). Replaces the flat plane
     and the row layout: robots start at the back of their tile (side by side, 1 tile column = ``robots_per_tile``)."""
+    tail_tip_mass: tuple[float, float] | None = None
+    """Mass of the tail tip [kg], once per env at startup, replacing the model's tip (``TAIL_TIP_MASS`` at
+    ``TAIL_LENGTH`` behind the tail_pitch axis): the tail link loses the difference at the tip position (link CoM moved
+    accordingly, inertia scaled with the mass). Robot v3 field tests ran 26-49 g instead of the 60 g model (2026-12-16)."""
+    base_com_x_shift: tuple[float, float] | None = None
+    """Shift of the base CoM along x [m], uniform once per env at startup (added to ``base_com_offset``). Robot v3: the
+    battery and boards sit ~43 mm further back than the model (2026-12-16, about -20 mm of base CoM)."""
+    foot_friction_low_mix: tuple[float, float, float] | None = None
+    """``(fraction, lo, hi)``: after the ``foot_friction`` startup event, this fraction of the envs gets every foot shape
+    re-set to one friction value per env, uniform in ``[lo, hi]`` (16 buckets), so slippery floors are trained more often
+    than the uniform ``foot_friction`` range gives them (robot v3 g2 slippery training, 2026-12-17). Needs ``foot_friction``."""
+    target_rate_limit: dict | None = None
+    """Joint-target rate limit of the firmware (``deploy/firmware/src/controller.c``) after every reset, in control
+    steps: ``slow_dps`` [deg/s] for ``slow_ticks``, a smoothstep over ``ramp_ticks`` to ``fast_dps``. The policy still
+    sees its raw action as ``last_action`` (as on the robot)."""
 
 
 @configclass
@@ -270,6 +294,10 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     """[m] width of the ``swing_height`` reward."""
     cp_margin_target: float = 0.005
     """[m] capture-point margin inside the stance sole below which the ``cp_margin`` term penalises."""
+    roll_free: float = 0.07
+    """[rad] torso roll that ``roll_excess`` lets through (4 deg; g2 teacher 2.7 deg, flat round 1 3.9 deg)."""
+    tail_pitch_ref: float = 0.0
+    """[rad] tail pitch offset from the default pose around which ``tail_motion`` measures (the g2 teacher holds 0.314)."""
     rated_torque: float = 0.294
     """[N m] continuous torque of the HD-1910-C001 servo (``torque_over_rated`` term)."""
 

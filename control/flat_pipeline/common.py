@@ -22,7 +22,7 @@ def run_dir(cfg: PipelineCfg, iteration: int, stage: str, tag: str = "") -> Path
 
     rb = get_robot(cfg.robot)
     name = f"iter{iteration}_{stage}" + (f"_{tag}" if tag else "") + f"_{time.strftime('%Y%m%d_%H%M%S')}"
-    path = rb.TEST_ROOT / "control" / "flat_pipeline" / name
+    path = rb.TEST_ROOT / "control" / "flat_pipeline" / getattr(rb, "GAIT_VARIANT", "") / name
     path.mkdir(parents=True, exist_ok=False)
     return path
 

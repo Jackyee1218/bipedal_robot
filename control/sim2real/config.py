@@ -114,6 +114,8 @@ class Sim2RealCfg:
         defaults above, so the recorded v1 / v2 runs stay reproducible."""
         if int(os.environ.get("CUSTOM_BIPED_VERSION", "1")) >= 3:
             apply_v3_profile(self)
+            if os.environ.get("BIPED_GAIT", "") == "g2":
+                apply_v3_g2_profile(self)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -158,3 +160,37 @@ def apply_v3_profile(cfg: Sim2RealCfg) -> None:
     # round 6 (continues round 5 on all bump levels): the round-5 student ran 11.7 % of the flat time above the rated torque
     # with |tau|max only 0.306 N m, too small an excess for the linear torque_over_rated term -> start it at 0.26 N m.
     t.env_presets["swing_cp_rough"] = {"sigma_swing_height": 0.007, "rated_torque": 0.26}
+
+
+def apply_v3_g2_profile(cfg: Sim2RealCfg) -> None:
+    """Robot v3 gait 2 (``BIPED_GAIT=g2``, decisions.md #42): the round-5 recipe (swing-height profile + capture-point
+    margin) on the g2 command range and DR (``dr_rough_gait_fast_train_v3``: friction 0.15-1.0, tail tip 20-65 g, base CoM
+    0-30 mm back, firmware ramp, last-action noise), starting from the g2 flat model. Swing apex target 10 mm (g2
+    teacher). Runs go to ``outputs/robot_v3/control/sim2real/g2/``."""
+    t, s = cfg.teacher, cfg.student
+    # v3 DR (tip 20-65 g, shift 0-30 mm): 52-96 % falls; v4 with bumps: the teacher shuffled (log_robot_v3.md 2026-12-16)
+    t.scenario = s.scenario = "dr_gait_fast_train_v4"
+    t.init_checkpoint = V3_G2_FLAT_FINAL
+    # g2 speed range is 0.05 m/s wide (v3: 0.025 -> 0.03), as in the g2 flat profile
+    t.env_presets["swing_cp_g2"] = {"sigma_swing_height": 0.007, "swing_height_target": 0.010, "sigma_vx": 0.04}
+    # 2026-12-16: with the round-5 preset the g2 flat model scored -40 per episode in the g2 teacher env (torque_over_rated
+    # -1.42, cp_margin -0.82, feet_slip -0.80 vs track / alive / swing / gait +1.6 together): living cost more than falling,
+    # so PPO shortened the episodes (429 -> 250 steps, falls 71 -> 91 %). The g2 gait balances dynamically (small sway by
+    # request), so no capture-point penalty; slip is unavoidable at friction 0.15 and the fast gait runs above rated more
+    # often -> both / 3-4. Estimated warm-up net per step about +0.6.
+    t.reward_presets["g2"] = {"lateral_deviation": 0.0, "clearance": 0.0, "swing_height": 3.0, "cp_margin": 0.0,
+                              "torque_over_rated": -10.0, "feet_slip": -10.0}
+    # g2 teacher with preset g2 (teacher_g2_20261216_114507): 4.6 % falls on the curriculum but on flat ground it shuffled
+    # (apex 8.4 -> 4.7 mm, slip 2.5 -> 16.9 mm/s, speed 0.73x, 9 % success): slip back to -30 and a stronger, narrower
+    # swing-height reward (+5, sigma 5 mm via env preset swing_g2b). Warm-up net per step stays positive (~+0.3).
+    t.reward_presets["g2b"] = {**t.reward_presets["g2"], "swing_height": 5.0, "feet_slip": -30.0}
+    t.env_presets["swing_g2b"] = {"sigma_swing_height": 0.005, "swing_height_target": 0.010, "sigma_vx": 0.04}
+    # g2d (2026-12-16): g2b plus the flat rounds-2/3 roll and tail terms (flat_pipeline V3_G2_REWARDS), for the small-bump teacher
+    t.reward_presets["g2d"] = {**t.reward_presets["g2b"], "roll_excess": -20.0, "tail_motion": -10.0}
+    t.env_presets["swing_g2d"] = {**t.env_presets["swing_g2b"], "feet_gap_target": 0.019, "tail_pitch_ref": 0.314}
+
+
+V3_G2_FLAT_FINAL = "outputs/robot_v3/control/flat_pipeline/g2/iter1_distill_20261216_093146/model.pt"
+"""Final g2 flat model: round-1 distillation (round-2 PPO drifted to more roll / tail, a narrower stance and 5 % push falls,
+so rounds 2-3 were stopped; control/flat_pipeline/log_robot_v3.md)."""
+

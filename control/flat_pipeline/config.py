@@ -180,6 +180,8 @@ class PipelineCfg:
         self.robot_version = version
         if version >= 3:
             apply_v3_profile(self)
+            if os.environ.get("BIPED_GAIT", "") == "g2":
+                apply_v3_g2_profile(self)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -237,3 +239,37 @@ V3_REWARDS: dict = {
     "feet_slip": -40.0,
 }
 """Robot v3 reward weights on top of the robot v1 overrides; set from the teacher's per-episode magnitudes."""
+
+
+def apply_v3_g2_profile(cfg: PipelineCfg) -> None:
+    """Robot v3 gait 2 (``BIPED_GAIT=g2``, decisions.md #42, 2026-12-16): on top of the v3 profile, the g2 teacher, the
+    1.5-2.0 Hz / 0.05-0.10 m/s command range with the measured mass layout, latency and firmware ramp (``flat_fast_v3``),
+    its gait-clock window and swing apex. Runs go to ``outputs/robot_v3/control/flat_pipeline/g2/``."""
+    cfg.collect.teacher_params = "control/rule_based/params/robot_v3_g2_best.json"
+    cfg.scenario = "flat_fast_v3"
+    cfg.env_overrides = {
+        **cfg.env_overrides,
+        "gait_swing_start": V3_G2_GAIT_WINDOW[0],
+        "gait_swing_frac": V3_G2_GAIT_WINDOW[1],
+        "clearance_target": 0.010,  # g2 teacher apex 10.1 mm (eval_g2_20261216_080726)
+        # speed range 0.05 m/s wide (v3: 0.025 -> sigma 0.03)
+        "sigma_vx": 0.04,
+        # rounds 2-3 (2026-12-16): the first PPO round 2 narrowed the stance to 16.1 mm (teacher >= 20, round 1 19.9), right at
+        # the v3 16 mm target where feet_gap costs nothing; the tail term measures around the teacher's 0.314 rad pitch offset
+        "feet_gap_target": 0.019,
+        "tail_pitch_ref": 0.314,
+    }
+    # rounds 2-3 (2026-12-16): the first PPO round 2 (iter2_ppo_20261216_*) grew the torso roll 3.9 -> 5.4 deg and the tail
+    # swing 11.9 -> 14.5 deg against the small-sway / small-tail request; no reward term covered either. Weights from the
+    # per-episode magnitudes (iter9_eval_calib_*, log_robot_v3.md g2).
+    cfg.reward_overrides = {**cfg.reward_overrides, **V3_G2_REWARDS}
+    cfg.eval.video_speeds = (0.05, 0.075, 0.10)
+    cfg.eval.video_freq = 1.75
+
+
+V3_G2_REWARDS: dict = {"roll_excess": -20.0, "tail_motion": -10.0}
+"""Robot v3 gait 2 reward terms on top of ``V3_REWARDS`` (rounds 2-3)."""
+V3_G2_GAIT_WINDOW: tuple[float, float] = (0.075, 0.35)
+"""(gait_swing_start, gait_swing_frac) for robot v3 gait 2: measure_gait.py on the g2 teacher (g2/iter0_gait_20261216_081922,
+both feet 0.075-0.425 of their leg phase)."""
+

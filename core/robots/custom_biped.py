@@ -28,6 +28,10 @@ import yaml
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ROBOT_NAME = "custom_biped"
 ROBOT_VERSION = int(os.environ.get("CUSTOM_BIPED_VERSION", "1"))
+GAIT_VARIANT = os.environ.get("BIPED_GAIT", "")
+"""Gait generation on the same hardware (``BIPED_GAIT``; robot v3 gait 2 = ``g2``, decisions.md #42). Empty = the
+original gait. Selects the training profiles in ``control/{flat_pipeline,sim2real}/config.py`` and puts their runs in
+an ``<variant>/`` sub-folder; the robot model itself does not change."""
 MODEL_DIR = PROJECT_ROOT / "hardware" / f"robot_v{ROBOT_VERSION}"
 URDF_PATH = MODEL_DIR / "urdf" / f"{ROBOT_NAME}_v{ROBOT_VERSION}.urdf"
 BUILD_DIR = PROJECT_ROOT / "simulation" / "robot_assets" / "usd" / f"{ROBOT_NAME}_v{ROBOT_VERSION}"
@@ -97,6 +101,8 @@ FOOT_WIDTH = _L["foot"]["width"] * _MM
 FOOT_LATERAL_OFFSET = _L["foot"].get("offset_y", 0.0) * _MM
 """Sole centre offset outward from the ankle axis [m] (left +y, right -y); 0 before robot v3."""
 TAIL_LENGTH = _P["tail"]["length"] * _MM
+TAIL_TIP_MASS = _P["tail"].get("tip", {}).get("mass", 0.0) * 1e-3
+"""Tail tip mass in the model [kg] (at ``TAIL_LENGTH`` behind the tail_pitch axis)."""
 TOTAL_MASS = _MP["total_mass_g"] * 1e-3
 FOOT_MASS = _MP["links"]["left_foot"]["mass_g"] * 1e-3
 
