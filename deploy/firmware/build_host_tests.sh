@@ -13,12 +13,19 @@ echo "export: $EXPORT"
 SRC=("$HERE"/src/policy.c "$HERE"/src/obs.c "$HERE"/src/attitude.c "$HERE"/src/joints.c "$HERE"/src/feetech.c
      "$HERE"/src/controller.c "$HERE"/test/test_host.c)
 FLAGS=(-std=c11 -O2 -Wall -Wextra -Werror -I"$HERE/src" -I"$EXPORT" -DALLOW_UNVERIFIED_CALIB)
+case "$(uname -s)" in
+  MINGW*|MSYS*) FLAGS+=(-D__USE_MINGW_ANSI_STDIO=1 -Wno-sign-compare) ;;
+esac
+KINDS=(int8)
+if [ -f "$EXPORT/policy_fp32.h" ]; then KINDS=(fp32 int8); fi
+TEST_ARGS=("$EXPORT")
+if [ ! -f "$EXPORT/golden_rollout.bin" ]; then TEST_ARGS+=(--skip-golden-rollout); fi
 status=0
-for kind in fp32 int8; do
+for kind in "${KINDS[@]}"; do
   extra=()
   [ "$kind" = int8 ] && extra=(-DPOLICY_INT8)
   gcc "${FLAGS[@]}" "${extra[@]}" "${SRC[@]}" -lm -o "$OUT/test_host_$kind.exe"
   echo "== $kind =="
-  "$OUT/test_host_$kind.exe" "$EXPORT" || status=1
+  "$OUT/test_host_$kind.exe" "${TEST_ARGS[@]}" || status=1
 done
 exit $status

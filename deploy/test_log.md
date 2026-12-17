@@ -2,6 +2,12 @@
 
 實機測試的結果依日期記錄，新紀錄加在最上面。伺服供電的現況與歷史見 [`power_supply.md`](power_supply.md)。從 `README.md` 拆出（2026-11-18）。發現的問題同步記到 [`docs/backlog.md`](../docs/backlog.md)，進度記到 [`docs/progress.md`](../docs/progress.md)。
 
+## 2026-12-17：g2c 首次懸空與平地實測
+
+- `20261217_205623` 燒入 `student_g2c_20261216_153437`，使用 MPU6050 及 60 → 300°/s 起步限速。COM3 回報 IMU、同步讀取與校正正常，伺服 10／10、7.8–8.0 V。主機 golden MLP 256 筆通過。這份匯出沒有 golden rollout 或 playback。
+- `outputs/robot_v3/deploy/sessions/20261217_205815/` 完成 1 秒懸空 `WALK`（53 筆、最低 6.9 V），驗證關扭矩。`20261217_205911` 同樣以 0.05 m/s、1.5 Hz、正常航向修正和 6.5 V 門檻落地，原訂 10 秒，主機於 5.20 秒回報 `VOLTAGE` 並驗證關扭矩。首筆故障幀最低為尾巴 yaw 6.3 V，尾巴 pitch 6.4 V。
+- 使用者回報機身有往前栽的感覺。IMU 起步前約前傾 2.2°，第 1–2 秒最高 35.6°，此段伺服最低 6.7 V。故障幀前傾 23.8°，物理重心位置與實際前向位移未量測。
+
 ## 2026-12-15：新版韌體完成 10 秒懸空閉迴路
 
 - `outputs/robot_v3/deploy/sessions/20261215_213021/` 使用 `20261215_211651`，0.045 m/s、1.0 Hz、6.5 V 停機門檻。`WALK_HEADING target_rad=-0.1766 zero_error=0`，本次使用正常航向修正。回到 `STAND` 後，控制板確認 `TORQUE_OFF_VERIFIED` 與 `fault=NONE`。

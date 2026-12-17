@@ -376,8 +376,8 @@ static void test_controller(void) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 2) {
-        printf("usage: test_host <export_dir>\n");
+    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--skip-golden-rollout"))) {
+        printf("usage: test_host <export_dir> [--skip-golden-rollout]\n");
         return 2;
     }
     printf("policy %s, calibration verified %d\n", policy_kind(), CALIB_VERIFIED);
@@ -385,7 +385,8 @@ int main(int argc, char **argv) {
     test_joints();
     test_attitude();
     test_golden_mlp(argv[1]);
-    test_golden_rollout(argv[1]);
+    if (argc == 2) test_golden_rollout(argv[1]);
+    else puts("[obs] golden rollout skipped (export has no rollout data)");
     test_controller();
     printf(failures ? "FAILED: %d check(s)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;

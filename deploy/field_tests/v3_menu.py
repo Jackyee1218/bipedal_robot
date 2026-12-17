@@ -2,30 +2,52 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from hanging_test import MODELS, model_build
+
 ROOT = Path(__file__).resolve().parents[2]
 HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
-MODEL = "v3r5"
-BUILD = "20261215_211651"
+MODEL_CHOICES = ("g2c", "v3r5")
 DEFAULT_SECONDS = 1
 
-MENU = f"""
+MENU = """
 ================ robot v3 實機測試 ================
- 韌體 {BUILD}（MPU6050，第 5 輪）
+ 模型 {model}，韌體 {build}（MPU6050）
  1  檢查板子、IMU 和 10 顆馬達（扭矩關閉）
  2  懸空走路
  3  地上走路
+ m  切換 g2c／v3r5
+ b  測試匯出並編譯 g2c 韌體
  q  離開
 """
 
 
-def run(stage: str, *args: str, watch: str | None = None) -> bool:
+def build_g2c() -> None:
+    export = Path("outputs/robot_v3/deploy") / MODELS["g2c"]["export"]
+    if not (ROOT / export / "policy_int8.h").is_file():
+        print("找不到 g2c 匯出，請先同步 robot-v3 分支。")
+        return
+    git_bash = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
+    bash = str(git_bash) if git_bash.is_file() else shutil.which("bash")
+    if not bash:
+        print("找不到 Bash，請參考 deploy/firmware/README.md 準備工具鏈。")
+        return
+    subprocess.run([bash, "deploy/firmware/build_host_tests.sh", export.as_posix()], cwd=ROOT, env=ENV, check=True)
+    calibration = (ROOT / "deploy/calibration/robot_v3_mpu6050.h").as_posix()
+    subprocess.run([bash, "deploy/firmware/build_firmware.sh", export.as_posix(),
+                    "-DUSE_MPU6050=ON", f"-DMPU6050_CALIBRATION_HEADER:FILEPATH={calibration}",
+                    "-DWALK_START_MAX_DEG_S=60", "-DWALK_START_TICKS=25", "-DWALK_RATE_RAMP_TICKS=15",
+                    "-DWALK_MAX_DEG_S=300"], cwd=ROOT, env=ENV, check=True)
+
+
+def run(model: str, build: str, stage: str, *args: str, watch: str | None = None) -> bool:
     """Keep the child attached to the console so Ctrl-C can trigger its STOP cleanup."""
-    cmd = [stage, "--model", MODEL, "--build", BUILD, *args]
+    cmd = [stage, "--model", model, "--build", build, *args]
     print(f"\n> hanging_test.py {' '.join(cmd)}\n", flush=True)
     kw = {} if watch is None else dict(stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        text=True, encoding="utf-8", errors="replace")
@@ -43,11 +65,11 @@ def run(stage: str, *args: str, watch: str | None = None) -> bool:
             print("\n（等待測試程式完成停止程序）", flush=True)
 
 
-def check() -> None:
-    if run("check", watch="NEEDS FLASH"):
-        answer = input(f"板上版本不同。要燒錄 {BUILD} 嗎？(y/n) ").strip().lower()
+def check(model: str, build: str) -> None:
+    if run(model, build, "check", watch="NEEDS FLASH"):
+        answer = input(f"板上版本不同。要燒錄 {build} 嗎？(y/n) ").strip().lower()
         if answer == "y":
-            run("flash")
+            run(model, build, "flash")
 
 
 def ask_duration() -> str | None:
@@ -66,7 +88,7 @@ def ask_duration() -> str | None:
         print("請輸入 1 到 30 之間的秒數。")
 
 
-def walk(place: str) -> None:
+def walk(model: str, build: str, place: str) -> None:
     seconds = ask_duration()
     if seconds is None:
         return
@@ -97,27 +119,38 @@ def walk(place: str) -> None:
         print("走路中按任意鍵回站姿。結束時先托穩機身，再按任意鍵關閉扭矩。")
     else:
         print("托穩機身，讓雙腳和尾巴保持懸空，直到扭矩關閉。")
-    print(f"走路指令為 0.045 m/s、1.0 Hz，低壓停機門檻為 {voltage_stop} V。")
+    profile = MODELS[model]
+    print(f"走路指令為 {profile['vx']} m/s、{profile['freq']} Hz，低壓停機門檻為 {voltage_stop} V。")
     print("走路前會檢查板子與韌體。若版本不同，先回選單用第 1 項處理。")
-    run("run", "--mode", "walk", "--place", place, "--seconds", seconds, *extra_args)
+    run(model, build, "run", "--mode", "walk", "--place", place, "--seconds", seconds, *extra_args)
 
 
 def main() -> None:
+    model = MODEL_CHOICES[0]
     while True:
-        print(MENU)
+        build = "20261215_211651" if model == "v3r5" else model_build(model)
+        print(MENU.format(model=model, build=build or "待編譯"))
         try:
-            choice = input("請選擇 1、2、3 或 q。 ").strip().lower()
+            choice = input("請選擇 1、2、3、m、b 或 q。 ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return
         try:
             if choice == "q":
                 return
-            if choice == "1":
-                check()
+            if choice == "m":
+                model = MODEL_CHOICES[1] if model == MODEL_CHOICES[0] else MODEL_CHOICES[0]
+            elif choice == "b":
+                build_g2c()
+            elif choice in ("1", "2", "3") and build is None:
+                print("請先按 b 編譯 g2c 韌體。")
+            elif choice == "1":
+                check(model, build)
             elif choice in ("2", "3"):
-                walk("hang" if choice == "2" else "floor")
+                walk(model, build, "hang" if choice == "2" else "floor")
             else:
-                print("請輸入 1、2、3 或 q。")
+                print("請輸入 1、2、3、m、b 或 q。")
+        except subprocess.CalledProcessError as error:
+            print(f"編譯或主機測試失敗（結束碼 {error.returncode}）。")
         except EOFError:
             return
         except KeyboardInterrupt:

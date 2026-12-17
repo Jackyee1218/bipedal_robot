@@ -58,6 +58,8 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
     "v3r1": {"robot": 3, "build": "20261215_034906", "freq": 1.0, "vx": 0.045},
     # v3r5 = round 5 student_v3swing (2026-12-15: lifts the feet ~14 mm, capture point over the stance foot before lift-off)
     "v3r5": {"robot": 3, "build": "20261215_145337", "freq": 1.0, "vx": 0.045},
+    "g2c": {"robot": 3, "vx": 0.05, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0),
+            "export": "export_student_g2c_20261216_153437_20261217_082716"},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run
@@ -66,6 +68,19 @@ RAW_TARGET_FIELDS = [f"raw_target_{j}" for j in JOINTS]
 SERVO_HEADER = ["t_ms", "state"] + [f"{f}_{j}" for j in JOINTS for f in FIELDS] + RAW_TARGET_FIELDS
 STATE_FAULT = "4"         # controller.c: OFF INIT STAND WALK FAULT
 TARGET_STATES = {"1", "2", "3", "PLAY"}  # INIT, STAND, WALK and playback carry live targets.
+
+
+def model_build(model: str) -> str | None:
+    profile = MODELS[model]
+    if "build" in profile:
+        return profile["build"]
+    builds = ROOT / "outputs" / f"robot_v{profile['robot']}" / "deploy" / "firmware_build"
+    for info in sorted(builds.glob("*/build_info.txt"), reverse=True):
+        export = next((line[8:] for line in info.read_text(encoding="utf-8").splitlines()
+                       if line.startswith("export: ")), "")
+        if Path(export.replace("\\", "/")).name == profile["export"] and (info.parent / "biped_runtime.uf2").is_file():
+            return info.parent.name
+    return None
 
 
 def find_port() -> str:
@@ -455,9 +470,16 @@ def main() -> None:
     a = ap.parse_args()
     global DEPLOY_OUT
     DEPLOY_OUT = ROOT / "outputs" / f"robot_v{MODELS[a.model]['robot']}" / "deploy"
-    a.build = a.build or MODELS[a.model]["build"]
-    a.freq = a.freq or MODELS[a.model]["freq"]
-    a.vx = a.vx or MODELS[a.model]["vx"]
+    profile = MODELS[a.model]
+    a.freq = profile["freq"] if a.freq is None else a.freq
+    a.vx = profile["vx"] if a.vx is None else a.vx
+    if "vx_range" in profile and a.stage in ("all", "run"):
+        if a.mode != "walk":
+            ap.error(f"{a.model} has no playback data; use --mode walk")
+        vx_min, vx_max = profile["vx_range"]
+        freq_min, freq_max = profile["freq_range"]
+        if not (vx_min <= a.vx <= vx_max and freq_min <= a.freq <= freq_max and a.clearance == 0):
+            ap.error(f"{a.model} WALK requires {vx_min}–{vx_max} m/s, {freq_min}–{freq_max} Hz and no clearance override")
     if a.place == "floor" and a.mode != "walk":
         ap.error("--place floor needs --mode walk")
     if a.zero_heading_error and a.mode != "walk":
@@ -474,6 +496,9 @@ def main() -> None:
                              key=lambda p: p.name)
         stage_report(s)
         return
+    a.build = a.build or model_build(a.model)
+    if a.build is None:
+        sys.exit(f"[check] no firmware build for {a.model}; use v3_test.cmd to build it")
     port = a.port or find_port()
     if a.stage == "flash":
         stage_flash(port, a.build)
