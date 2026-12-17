@@ -2,6 +2,11 @@
 
 實機測試的結果依日期記錄，新紀錄加在最上面。伺服供電的現況與歷史見 [`power_supply.md`](power_supply.md)。從 `README.md` 拆出（2026-11-18）。發現的問題同步記到 [`docs/backlog.md`](../docs/backlog.md)，進度記到 [`docs/progress.md`](../docs/progress.md)。
 
+## 2026-12-17：g2c 平地重測
+
+- `20261217_210739` 的 `INIT` 因右膝超出角度範圍中止。控制板確認扭矩關閉。使用者將右膝微彎後重新對位，`ALIGN aligned=1 bad_joint=none`。
+- `outputs/robot_v3/deploy/sessions/20261217_210855/` 以 `20261217_205623`、0.05 m/s、1.5 Hz、正常航向修正和 6.5 V 門檻重試平地 10 秒。主機於 0.99 秒回報 `VOLTAGE`，首筆故障幀尾巴兩軸 6.4 V，確認關閉扭矩。故障幀 IMU 前傾約 8.1°。
+
 ## 2026-12-17：g2c 首次懸空與平地實測
 
 - `20261217_205623` 燒入 `student_g2c_20261216_153437`，使用 MPU6050 及 60 → 300°/s 起步限速。COM3 回報 IMU、同步讀取與校正正常，伺服 10／10、7.8–8.0 V。主機 golden MLP 256 筆通過。這份匯出沒有 golden rollout 或 playback。
