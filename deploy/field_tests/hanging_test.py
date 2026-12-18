@@ -60,6 +60,9 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
     "v3r5": {"robot": 3, "build": "20261215_145337", "freq": 1.0, "vx": 0.045},
     "g2c": {"robot": 3, "vx": 0.05, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0),
             "export": "export_student_g2c_20261216_153437_20261217_082716"},
+    # g2r (2026-12-18, decisions.md #44): g2 retrained on the measured CoM, crouch / default-stance start, pitch limit
+    "g2r": {"robot": 3, "vx": 0.05, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0),
+            "export": "export_student_g2r_20261218_102212_20261218_112629"},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run

@@ -12,7 +12,7 @@ from hanging_test import MODELS, model_build
 ROOT = Path(__file__).resolve().parents[2]
 HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
-MODEL_CHOICES = ("g2c", "v3r5")
+MODEL_CHOICES = ("g2r", "g2c", "v3r5")
 DEFAULT_SECONDS = 1
 
 MENU = """
@@ -21,16 +21,19 @@ MENU = """
  1  檢查板子、IMU 和 10 顆馬達（扭矩關閉）
  2  懸空走路
  3  地上走路
- m  切換 g2c／v3r5
- b  測試匯出並編譯 g2c 韌體
+ m  切換模型（g2r → g2c → v3r5）
+ b  測試匯出並編譯目前模型的韌體（g2r／g2c）
  q  離開
 """
 
 
-def build_g2c() -> None:
-    export = Path("outputs/robot_v3/deploy") / MODELS["g2c"]["export"]
+def build_model(model: str) -> None:
+    if "export" not in MODELS[model]:
+        print(f"{model} 使用已編譯好的韌體，不需要編譯。")
+        return
+    export = Path("outputs/robot_v3/deploy") / MODELS[model]["export"]
     if not (ROOT / export / "policy_int8.h").is_file():
-        print("找不到 g2c 匯出，請先同步 robot-v3 分支。")
+        print(f"找不到 {model} 匯出，請先同步 robot-v3 分支。")
         return
     git_bash = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
     bash = str(git_bash) if git_bash.is_file() else shutil.which("bash")
@@ -138,11 +141,11 @@ def main() -> None:
             if choice == "q":
                 return
             if choice == "m":
-                model = MODEL_CHOICES[1] if model == MODEL_CHOICES[0] else MODEL_CHOICES[0]
+                model = MODEL_CHOICES[(MODEL_CHOICES.index(model) + 1) % len(MODEL_CHOICES)]
             elif choice == "b":
-                build_g2c()
+                build_model(model)
             elif choice in ("1", "2", "3") and build is None:
-                print("請先按 b 編譯 g2c 韌體。")
+                print(f"請先按 b 編譯 {model} 韌體。")
             elif choice == "1":
                 check(model, build)
             elif choice in ("2", "3"):
