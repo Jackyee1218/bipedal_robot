@@ -16,13 +16,19 @@
  *   JOG <joint_name> <delta_deg> [speed_deg_s] (one servo, +-15 deg, <= 20 deg/s, out-hold-back-hold, OFF only)
  *   REGDUMP <id> | STEP <joint> <delta_deg> [hold_ms] [start_deg] | SWEEP <joint> <amp_deg> <f0> <f1> <dur_s> [start_deg]
  *     (actuator bench, one servo, OFF only; deploy/actuator_bench)
- * Torque is switched off on STOP, any fault and USB disconnect: the robot is then NOT held. */
+ * Torque is switched off on STOP, any fault and USB disconnect: the robot is then NOT held.
+ * BOOT button (only when built with BUTTON_WALK_FREQ > 0, 2026-12-18): hold it 3 s in OFF -> INIT, then WALK
+ * BUTTON_WALK_VX / BUTTON_WALK_FREQ 1 s after the stance is reached; hold it 3 s in any other state -> STOP (torque off,
+ * also clears a FAULT). Works without USB (battery only). Do not hold BOOT while pressing RESET (that enters the bootloader). */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "hardware/structs/ioqspi.h"
 #include "hardware/structs/pads_bank0.h"
+#include "hardware/structs/sio.h"
+#include "hardware/sync.h"
 #include "hardware/uart.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
@@ -778,6 +784,94 @@ static void scan(int max_id) {
     printf("SCAN done found=%d range=0..%d\n", found, max_id);
 }
 
+/* ------------------------------------------------------------------ BOOT button (stand-alone start / stop) */
+#ifndef BUTTON_WALK_VX
+#define BUTTON_WALK_VX 0.0f
+#endif
+#ifndef BUTTON_WALK_FREQ
+#define BUTTON_WALK_FREQ 0.0f /* 0 = button disabled */
+#endif
+#define BUTTON_HOLD_TICKS 150   /* 3 s at 50 Hz */
+#define BUTTON_WALK_DELAY_S 1.0f /* in STAND this long before the button-started WALK */
+
+/* The BOOT button pulls the flash chip select low; read it with the QSPI CS pad briefly floated (pico-examples
+ * picoboard/button). Runs from RAM with interrupts off for a few microseconds, at the start of a control period. */
+static bool __no_inline_not_in_flash_func(bootsel_pressed)(void) {
+    const uint cs = 1;
+    const uint32_t flags = save_and_disable_interrupts();
+    hw_write_masked(&ioqspi_hw->io[cs].ctrl, GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+    for (volatile int i = 0; i < 1000; ++i) {
+    }
+    const bool pressed = !(sio_hw->gpio_hi_in & SIO_GPIO_HI_IN_QSPI_CSN_BITS);
+    hw_write_masked(&ioqspi_hw->io[cs].ctrl, GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+    restore_interrupts(flags);
+    return pressed;
+}
+
+static bool cmd_init(void);
+
+static uint32_t button_ticks;
+static bool button_latched, button_walk_pending;
+
+/* once per control period, before ctl_step */
+static void button_step(void) {
+    if (!((float)BUTTON_WALK_FREQ > 0.0f)) return;
+    if (!bootsel_pressed()) {
+        button_ticks = 0;
+        button_latched = false;
+    } else if (!button_latched && ++button_ticks >= BUTTON_HOLD_TICKS) {
+        button_latched = true; /* one action per press */
+        if (ctl.state == ST_OFF) {
+            puts("BUTTON start: INIT, then WALK");
+            button_walk_pending = cmd_init();
+        } else {
+            puts("BUTTON stop: torque off");
+            button_walk_pending = false;
+            ctl_cmd_stop(&ctl);
+        }
+    }
+    if (button_walk_pending && ctl.state != ST_INIT && ctl.state != ST_STAND) button_walk_pending = false;
+    if (button_walk_pending && ctl.state == ST_STAND && ctl.t_state >= BUTTON_WALK_DELAY_S) {
+        const char *why = "";
+        button_walk_pending = false;
+        if (ctl_cmd_walk(&ctl, (float)BUTTON_WALK_VX, (float)BUTTON_WALK_FREQ, 0.0f, false, &why)) puts("BUTTON WALK");
+        else printf("ERROR BUTTON WALK %s\n", why);
+    }
+}
+
+/* INIT (USB command or the BOOT button): checks, turn alignment, then the controller moves to the stance; true when
+ * the controller accepted it */
+static bool cmd_init(void) {
+    const char *why = "";
+    if (!imu_ready) { printf("ERROR INIT %s IMU not ready\n", IMU_CHIP_NAME); return false; }
+    /* The servo rail can still be off when the board probes SYNC READ at boot. */
+    if (!use_sync_read) {
+        for (int attempt = 0; attempt < 3 && !use_sync_read; ++attempt) use_sync_read = read_feedback_sync();
+        if (!use_sync_read) {
+            const uint64_t start = time_us_64();
+            if (!read_feedback()) { puts("ERROR INIT servo feedback unavailable"); return false; }
+            if (time_us_64() - start >= PERIOD_US) {
+                puts("ERROR INIT bus read exceeds the control period; check servo power and cabling");
+                return false;
+            }
+        }
+    }
+    if (!precheck()) { puts("ERROR INIT precheck failed"); return false; }
+    int32_t counts[NUM_JOINTS];
+    if (!read_feedback()) { puts("ERROR INIT feedback"); return false; }
+    for (int j = 0; j < NUM_JOINTS; ++j) counts[j] = fb[j].position;
+    int bad;
+    if (!joints_align_turns(&jmap, counts, RANGE_TOL_RAD, &bad)) {
+        printf("ERROR INIT joint %s outside its range (check calibration / pose)\n", JOINT_NAMES[bad]);
+        return false;
+    }
+    const bool ok = ctl_cmd_init(&ctl, &why);
+    printf(ok ? "ACK INIT\n" : "ERROR INIT %s\n", why);
+    return ok;
+}
+
 static void dispatch(char *line, const ctl_sensors *s) {
     char *argv[8];
     int argc = 0;
@@ -858,32 +952,7 @@ static void dispatch(char *line, const ctl_sensors *s) {
         jog(argv[1], strtof(argv[2], NULL), argc == 4 ? strtof(argv[3], NULL) : 10.0f);
         return;
     }
-    if (!strcmp(c, "INIT")) {
-        if (!imu_ready) { printf("ERROR INIT %s IMU not ready\n", IMU_CHIP_NAME); return; }
-        /* The servo rail can still be off when the board probes SYNC READ at boot. */
-        if (!use_sync_read) {
-            for (int attempt = 0; attempt < 3 && !use_sync_read; ++attempt) use_sync_read = read_feedback_sync();
-            if (!use_sync_read) {
-                const uint64_t start = time_us_64();
-                if (!read_feedback()) { puts("ERROR INIT servo feedback unavailable"); return; }
-                if (time_us_64() - start >= PERIOD_US) {
-                    puts("ERROR INIT bus read exceeds the control period; check servo power and cabling");
-                    return;
-                }
-            }
-        }
-        if (!precheck()) { puts("ERROR INIT precheck failed"); return; }
-        int32_t counts[NUM_JOINTS];
-        if (!read_feedback()) { puts("ERROR INIT feedback"); return; }
-        for (int j = 0; j < NUM_JOINTS; ++j) counts[j] = fb[j].position;
-        int bad;
-        if (!joints_align_turns(&jmap, counts, RANGE_TOL_RAD, &bad)) {
-            printf("ERROR INIT joint %s outside its range (check calibration / pose)\n", JOINT_NAMES[bad]);
-            return;
-        }
-        printf(ctl_cmd_init(&ctl, &why) ? "ACK INIT\n" : "ERROR INIT %s\n", why);
-        return;
-    }
+    if (!strcmp(c, "INIT")) { cmd_init(); return; }
     puts("ERROR SYNTAX");
 }
 
@@ -947,6 +1016,7 @@ int main(void) {
             if (used + 1 < sizeof(line)) line[used++] = (char)ch;
         }
 
+        button_step();
         sense(&s, dt);
         const ctl_state previous_state = ctl.state;
         const uint64_t t1 = time_us_64();

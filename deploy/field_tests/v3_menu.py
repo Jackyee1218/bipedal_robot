@@ -45,7 +45,10 @@ def build_model(model: str) -> None:
     subprocess.run([bash, "deploy/firmware/build_firmware.sh", export.as_posix(),
                     "-DUSE_MPU6050=ON", f"-DMPU6050_CALIBRATION_HEADER:FILEPATH={calibration}",
                     "-DWALK_START_MAX_DEG_S=60", "-DWALK_START_TICKS=25", "-DWALK_RATE_RAMP_TICKS=15",
-                    "-DWALK_MAX_DEG_S=300"], cwd=ROOT, env=ENV, check=True)
+                    "-DWALK_MAX_DEG_S=300",
+                    # BOOT button stand-alone walk (hold 3 s: start / torque off) with the model's default command
+                    f"-DBUTTON_WALK_VX={MODELS[model]['vx']}", f"-DBUTTON_WALK_FREQ={MODELS[model]['freq']}"],
+                   cwd=ROOT, env=ENV, check=True)
 
 
 def run(model: str, build: str, stage: str, *args: str, watch: str | None = None) -> bool:
@@ -77,7 +80,7 @@ def check(model: str, build: str) -> None:
 
 def ask_duration() -> str | None:
     while True:
-        value = input(f"走幾秒？（1–30 秒，Enter 用 {DEFAULT_SECONDS} 秒，q 取消） ").strip().lower()
+        value = input(f"走幾秒？（1–30 秒；0＝一直走到按鍵，最長 5 分鐘；Enter 用 {DEFAULT_SECONDS} 秒；q 取消） ").strip().lower()
         if value == "q":
             return None
         if not value:
@@ -85,10 +88,10 @@ def ask_duration() -> str | None:
         try:
             seconds = float(value)
         except ValueError:
-            seconds = 0.0
-        if 1 <= seconds <= 30:
+            seconds = -1.0
+        if 1 <= seconds <= 30 or seconds == 0:
             return str(seconds)
-        print("請輸入 1 到 30 之間的秒數。")
+        print("請輸入 1 到 30 之間的秒數，或 0。")
 
 
 def walk(model: str, build: str, place: str) -> None:
@@ -118,10 +121,11 @@ def walk(model: str, build: str, place: str) -> None:
                 extra_args.append("--zero-heading-error")
                 break
             print("請按 Enter、輸入 0 或 q。")
-        print("先讓機身懸空進入站姿。雙腳踩穩後按 Enter 才開始走。")
-        print("走路中按任意鍵回站姿。結束時先托穩機身，再按任意鍵關閉扭矩。")
+        print("先讓機身懸空進入站姿。雙腳踩穩後按 Enter，倒數 3 秒才開始走（倒數中按任意鍵取消）。")
+        print("走路中：空白鍵或 Enter＝回站姿（扭矩保持開）；Esc 或 x＝立刻關扭矩。回站姿後先托穩機身，再按任意鍵關閉扭矩。")
     else:
-        print("托穩機身，讓雙腳和尾巴保持懸空，直到扭矩關閉。")
+        print("托穩機身，讓雙腳和尾巴保持懸空。按 Enter 後倒數 3 秒才開始走（倒數中按任意鍵取消）。")
+        print("走路中：空白鍵或 Enter＝回站姿（扭矩保持開）；Esc 或 x＝立刻關扭矩。")
     profile = MODELS[model]
     print(f"走路指令為 {profile['vx']} m/s、{profile['freq']} Hz，低壓停機門檻為 {voltage_stop} V。")
     print("走路前會檢查板子與韌體。若版本不同，先回選單用第 1 項處理。")

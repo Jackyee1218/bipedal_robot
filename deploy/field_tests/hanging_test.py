@@ -266,12 +266,37 @@ def hold_until_key(b: Board, w, prompt: str) -> str:
             return k.lower()
 
 
+def countdown(b: Board, w, seconds: int = 3) -> bool:
+    """Log telemetry for `seconds` before WALK so the hands can leave the robot; any key cancels (returns False)."""
+    for n in range(seconds, 0, -1):
+        print(f"\r[run] WALK in {n} s (any key cancels)   ", end="", flush=True)
+        end = time.time() + 1.0
+        while time.time() < end:
+            for line in b.lines(0.05):
+                if line.startswith("T "):
+                    row = t_to_servo_row(line)
+                    if row:
+                        w.writerow(row)
+                        if row[1] == STATE_FAULT:
+                            raise RuntimeError("FAULT while standing (see console.log)")
+            if key_pressed():
+                print()
+                return False
+    print()
+    return True
+
+
+MAX_CONTINUOUS_S = 300.0  # --seconds 0: walk until a key, at most this long (battery)
+TORQUE_OFF_KEYS = ("\x1b", "x")  # during a walk: Esc / x = STOP at once (torque off); any other key = STAND (torque on)
+
+
 def stage_run(port: str, a) -> Path:
     if a.mode == "play":
         gait_s = 202 / 50.0 / a.rate * a.loops
         desc = f"PLAY {a.rate} x{a.loops}: gait {gait_s:.1f} s, about {gait_s + 3:.1f} s with the ramps"
     else:
-        desc = f"WALK vx={a.vx} m/s freq={a.freq} Hz clearance={a.clearance} m for {a.seconds} s, voltage stop {a.vstop or 6.5} V"
+        span = f"until a key (max {MAX_CONTINUOUS_S:.0f} s)" if a.seconds == 0 else f"for {a.seconds} s"
+        desc = f"WALK vx={a.vx} m/s freq={a.freq} Hz clearance={a.clearance} m {span}, voltage stop {a.vstop or 6.5} V"
         if a.zero_heading_error:
             desc += ", heading_error=0"
     floor = a.place == "floor"
@@ -321,11 +346,15 @@ def stage_run(port: str, a) -> Path:
         else:
             b.send("TELEM 1")
             list(b.lines(0.3))
-            if floor:
-                k = hold_until_key(b, w, "[run] STAND (fixed stance). Put the robot on the floor, let go, keep your hands "
-                                         "close. Press Enter to WALK (any key during the walk stops it), q to cancel.")
-                if k == "q":
-                    raise RuntimeError("cancelled before WALK")
+            where = ("Put the robot on the floor, let go, keep your hands close." if floor
+                     else "Keep the feet and tail hanging free.")
+            k = hold_until_key(b, w, f"[run] STAND (fixed stance). {where} Press Enter to WALK after a 3 s countdown, "
+                                     "q to cancel. During the walk: Space / Enter = back to STAND (torque on), "
+                                     "Esc / x = torque OFF at once.")
+            if k == "q":
+                raise RuntimeError("cancelled before WALK")
+            if not countdown(b, w):
+                raise RuntimeError("cancelled during the countdown")
             walk_cmd = f"WALK {a.vx} {a.freq}"
             if a.clearance:
                 walk_cmd += f" {a.clearance}"
@@ -335,9 +364,14 @@ def stage_run(port: str, a) -> Path:
             t_walk = time.time()
             faulted = False
             key_stop = False
-            for line in b.lines(a.seconds):
-                if floor and key_pressed():
+            torque_off = False
+            for line in b.lines(MAX_CONTINUOUS_S if a.seconds == 0 else a.seconds):
+                k = key_pressed()
+                if k:
                     key_stop = True
+                    if k.lower() in TORQUE_OFF_KEYS:
+                        b.send("STOP")  # torque off now; the finally block sends STOP again
+                        torque_off = True
                     break
                 if line.startswith("T "):
                     row = t_to_servo_row(line)
@@ -356,6 +390,13 @@ def stage_run(port: str, a) -> Path:
                     break
             if faulted:
                 result = f"FAULT after {time.time() - t_walk:.2f} s (see console.log)"
+            elif torque_off:
+                result = f"WALK stopped by Esc after {time.time() - t_walk:.1f} s: torque OFF"
+                for line in b.lines(0.5):
+                    if line.startswith("T "):
+                        row = t_to_servo_row(line)
+                        if row:
+                            w.writerow(row)
             else:
                 walked = time.time() - t_walk
                 b.send("STAND")
@@ -365,7 +406,7 @@ def stage_run(port: str, a) -> Path:
                         if row:
                             w.writerow(row)
                 result = (f"WALK stopped by key after {walked:.1f} s, STAND" if key_stop
-                          else f"WALK {a.seconds} s done, STAND")
+                          else f"WALK {walked:.1f} s done (time limit), STAND")
                 if floor:
                     hold_until_key(b, w, "\n[run] STAND. Hold the robot, then press any key: torque goes OFF (legs go limp).")
     except KeyboardInterrupt:
@@ -461,7 +502,7 @@ def main() -> None:
                     help="walk: hang = hanging free (default); floor = on the floor with someone catching by hand: STAND "
                          "until Enter, any key stops the walk, torque stays on until a key after the walk")
     ap.add_argument("--tethered-floor", action="store_true", help="allow a lower voltage stop for a tethered floor walk")
-    ap.add_argument("--seconds", type=float, default=6.0, help="walk: 1-30 s")
+    ap.add_argument("--seconds", type=float, default=6.0, help=f"walk: 1-30 s, or 0 = until a key (max {MAX_CONTINUOUS_S:.0f} s)")
     # Swing-apex command. Default 0 = plain "WALK vx freq" (user 2026-12-14: real-robot tests must not rely on it; the next
     # model learns its foot lift without the command). The current students were trained with 0.01-0.035 m; simulated
     # v2slow at 0.05 m/s, 1.0 Hz: soles touch in 18% of walking frames with 0, 0% with 0.035 (deploy/viewer/README.md).
@@ -489,8 +530,8 @@ def main() -> None:
         ap.error("--zero-heading-error needs --mode walk")
     if a.tethered_floor and a.place != "floor":
         ap.error("--tethered-floor needs --place floor")
-    if not 0.05 <= a.rate <= 1.0 or not 1 <= a.seconds <= 30 or (a.vstop is not None and not 5.5 <= a.vstop <= 7.0):
-        ap.error("ranges: --rate 0.05-1.0, --seconds 1-30, --vstop 5.5-7.0")
+    if not 0.05 <= a.rate <= 1.0 or not (1 <= a.seconds <= 30 or a.seconds == 0) or (a.vstop is not None and not 5.5 <= a.vstop <= 7.0):
+        ap.error("ranges: --rate 0.05-1.0, --seconds 1-30 or 0, --vstop 5.5-7.0")
     if a.place == "floor" and a.vstop is not None and a.vstop < 6.5 and not a.tethered_floor:
         ap.error("--vstop below 6.5 V on the floor needs --tethered-floor")
 
