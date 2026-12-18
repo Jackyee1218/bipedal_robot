@@ -103,6 +103,49 @@ bool ctl_cmd_stand(controller *c, const char **why) {
 
 void ctl_cmd_stop(controller *c) { c->pending_stop = true; }
 
+ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pending, bool pressed,
+                             uint64_t now_us, uint64_t countdown_us) {
+    if (pressed != keys->raw_pressed) {
+        keys->raw_pressed = pressed;
+        keys->changed_at_us = now_us;
+    }
+    bool new_press = false;
+    if (now_us - keys->changed_at_us >= 40000u) {
+        new_press = pressed && !keys->stable_pressed && keys->released;
+        keys->stable_pressed = pressed;
+        if (!pressed) keys->released = true;
+    }
+
+    if (state == ST_OFF || state == ST_FAULT) keys->stopped_walking = false;
+    if (state == ST_STAND && keys->previous_state == ST_WALK) keys->stopped_walking = true;
+    keys->previous_state = state;
+    if (state != ST_STAND || command_pending) keys->walk_at_us = 0;
+    if (command_pending) return KEY_NONE;
+
+    if (new_press) {
+        switch (state) {
+        case ST_OFF: return KEY_PREPARE;
+        case ST_WALK: return KEY_STAND;
+        case ST_INIT:
+        case ST_FAULT: return KEY_STOP;
+        case ST_STAND:
+            if (keys->walk_at_us) {
+                keys->walk_at_us = 0;
+                keys->stopped_walking = true;
+                return KEY_CANCEL;
+            }
+            if (keys->stopped_walking) return KEY_STOP;
+            keys->walk_at_us = now_us + countdown_us;
+            return KEY_COUNTDOWN;
+        }
+    }
+    if (keys->walk_at_us && now_us >= keys->walk_at_us && !pressed && !keys->stable_pressed) {
+        keys->walk_at_us = 0;
+        return KEY_WALK;
+    }
+    return KEY_NONE;
+}
+
 static void enter(controller *c, ctl_state s) {
     c->state = s;
     c->ticks_in_state = 0;

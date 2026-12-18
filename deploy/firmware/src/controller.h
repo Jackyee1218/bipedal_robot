@@ -34,6 +34,17 @@
 typedef enum { ST_OFF = 0, ST_INIT, ST_STAND, ST_WALK, ST_FAULT } ctl_state;
 
 typedef enum {
+    KEY_NONE, KEY_PREPARE, KEY_COUNTDOWN, KEY_CANCEL, KEY_WALK, KEY_STAND, KEY_STOP,
+} ctl_key_action;
+
+/* Zero-initialize at boot. A stable release is required before accepting the first press. */
+typedef struct {
+    ctl_state previous_state;
+    uint64_t changed_at_us, walk_at_us;
+    bool raw_pressed, stable_pressed, released, stopped_walking;
+} ctl_keys;
+
+typedef enum {
     FAULT_NONE = 0, FAULT_SENSOR, FAULT_TILT, FAULT_VOLTAGE, FAULT_TEMP, FAULT_TRACKING, FAULT_JOINT_RANGE,
     FAULT_POLICY, FAULT_OVERRUN, FAULT_HOST, FAULT_SERVO_STATUS,
 } ctl_fault;
@@ -106,6 +117,8 @@ bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, bool zer
 bool ctl_cmd_set(controller *c, float vx, float freq, const char **why); /* change the command while walking */
 bool ctl_cmd_stand(controller *c, const char **why);
 void ctl_cmd_stop(controller *c);
+ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pending, bool pressed,
+                             uint64_t now_us, uint64_t countdown_us);
 void ctl_host_fault(controller *c, ctl_fault f); /* e.g. USB lost, loop overrun */
 /* One control period. dt = actual period [s]. */
 void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out);

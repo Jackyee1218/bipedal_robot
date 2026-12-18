@@ -17,18 +17,14 @@
  *   REGDUMP <id> | STEP <joint> <delta_deg> [hold_ms] [start_deg] | SWEEP <joint> <amp_deg> <f0> <f1> <dur_s> [start_deg]
  *     (actuator bench, one servo, OFF only; deploy/actuator_bench)
  * Torque is switched off on STOP, any fault and USB disconnect: the robot is then NOT held.
- * BOOT button (only when built with BUTTON_WALK_FREQ > 0, 2026-12-18): hold it 3 s in OFF -> INIT, then WALK
- * BUTTON_WALK_VX / BUTTON_WALK_FREQ 1 s after the stance is reached; hold it 3 s in any other state -> STOP (torque off,
- * also clears a FAULT). Works without USB (battery only). Do not hold BOOT while pressing RESET (that enters the bootloader). */
+ * User keys (BUTTON_WALK_FREQ > 0): tap either key to prepare, start a countdown, stand, or release torque.
+ * The stand-alone walk uses BUTTON_WALK_VX / BUTTON_WALK_FREQ and the BUTTON_VSTOP voltage threshold. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "hardware/structs/ioqspi.h"
 #include "hardware/structs/pads_bank0.h"
-#include "hardware/structs/sio.h"
-#include "hardware/sync.h"
 #include "hardware/uart.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
@@ -77,6 +73,18 @@
 #define SYNC_READ_TIMEOUT_US 6000u
 #define OVERRUN_TICKS 5
 #define IMU_CS 21
+#ifndef BUTTON_WALK_VX
+#define BUTTON_WALK_VX 0.0f
+#endif
+#ifndef BUTTON_WALK_FREQ
+#define BUTTON_WALK_FREQ 0.0f
+#endif
+#ifndef BUTTON_COUNTDOWN_S
+#define BUTTON_COUNTDOWN_S 3.0f
+#endif
+#ifndef BUTTON_VSTOP
+#define BUTTON_VSTOP 5.5f
+#endif
 
 /* ------------------------------------------------------------------ servo bus */
 static uint8_t rxbuf[512];
@@ -353,11 +361,14 @@ static void apply(const ctl_output *o, const ctl_sensors *s) {
 static void print_status(const ctl_sensors *s) {
     printf("STATUS %s state=%s fault=%s joint=%d torque=%d calib_verified=%d imu=%d sync_read=%d aligned=%d "
            "loop_us=%lu bus_us=%lu ctl_us=%lu bus_fail=%u vmin=%.1f tmax=%d policy=%s imu_chip=%s "
-           "walk_start_deg_s=%.1f walk_start_ticks=%lu walk_rate_ramp_ticks=%lu walk_target_deg_s=%.1f\n",
+           "walk_start_deg_s=%.1f walk_start_ticks=%lu walk_rate_ramp_ticks=%lu walk_target_deg_s=%.1f "
+           "vstop=%.2f keys=%d key_vx=%.3f key_freq=%.2f key_delay=%.1f key_vstop=%.2f\n",
            FW_VERSION, ctl_state_name(ctl.state), ctl_fault_name(ctl.fault), ctl.fault_joint, torque_on, CALIB_VERIFIED,
            imu_ready, use_sync_read, jmap.aligned, (unsigned long)loop_us, (unsigned long)bus_us, (unsigned long)ctl_us,
            bus_fail_total, s->v_min, s->temp_max, policy_kind(), IMU_CHIP_NAME, ctl.p.walk_start_deg_s,
-           (unsigned long)ctl.p.walk_start_ticks, (unsigned long)ctl.p.walk_rate_ramp_ticks, ctl.p.walk_target_deg_s);
+           (unsigned long)ctl.p.walk_start_ticks, (unsigned long)ctl.p.walk_rate_ramp_ticks, ctl.p.walk_target_deg_s,
+           ctl.p.v_min_stop, (float)BUTTON_WALK_FREQ > 0.0f, (float)BUTTON_WALK_VX, (float)BUTTON_WALK_FREQ,
+           (float)BUTTON_COUNTDOWN_S, (float)BUTTON_VSTOP);
     printf("POSE");
     for (int j = 0; j < NUM_JOINTS; ++j) printf(" %s=%d/%.1fdeg", JOINT_NAMES[j], (int)fb[j].position, s->q[j] * 57.2958f);
     printf("\nMODEL %s vx=0..%.3f freq=%.2f..%.2f clearance<=%.3f build=%s playback=%d\n", POLICY_NAME, ctl.p.cmd_vx_max,
@@ -784,64 +795,7 @@ static void scan(int max_id) {
     printf("SCAN done found=%d range=0..%d\n", found, max_id);
 }
 
-/* ------------------------------------------------------------------ BOOT button (stand-alone start / stop) */
-#ifndef BUTTON_WALK_VX
-#define BUTTON_WALK_VX 0.0f
-#endif
-#ifndef BUTTON_WALK_FREQ
-#define BUTTON_WALK_FREQ 0.0f /* 0 = button disabled */
-#endif
-#define BUTTON_HOLD_TICKS 150   /* 3 s at 50 Hz */
-#define BUTTON_WALK_DELAY_S 1.0f /* in STAND this long before the button-started WALK */
-
-/* The BOOT button pulls the flash chip select low; read it with the QSPI CS pad briefly floated (pico-examples
- * picoboard/button). Runs from RAM with interrupts off for a few microseconds, at the start of a control period. */
-static bool __no_inline_not_in_flash_func(bootsel_pressed)(void) {
-    const uint cs = 1;
-    const uint32_t flags = save_and_disable_interrupts();
-    hw_write_masked(&ioqspi_hw->io[cs].ctrl, GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
-                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
-    for (volatile int i = 0; i < 1000; ++i) {
-    }
-    const bool pressed = !(sio_hw->gpio_hi_in & SIO_GPIO_HI_IN_QSPI_CSN_BITS);
-    hw_write_masked(&ioqspi_hw->io[cs].ctrl, GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
-                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
-    restore_interrupts(flags);
-    return pressed;
-}
-
-static bool cmd_init(void);
-
-static uint32_t button_ticks;
-static bool button_latched, button_walk_pending;
-
-/* once per control period, before ctl_step */
-static void button_step(void) {
-    if (!((float)BUTTON_WALK_FREQ > 0.0f)) return;
-    if (!bootsel_pressed()) {
-        button_ticks = 0;
-        button_latched = false;
-    } else if (!button_latched && ++button_ticks >= BUTTON_HOLD_TICKS) {
-        button_latched = true; /* one action per press */
-        if (ctl.state == ST_OFF) {
-            puts("BUTTON start: INIT, then WALK");
-            button_walk_pending = cmd_init();
-        } else {
-            puts("BUTTON stop: torque off");
-            button_walk_pending = false;
-            ctl_cmd_stop(&ctl);
-        }
-    }
-    if (button_walk_pending && ctl.state != ST_INIT && ctl.state != ST_STAND) button_walk_pending = false;
-    if (button_walk_pending && ctl.state == ST_STAND && ctl.t_state >= BUTTON_WALK_DELAY_S) {
-        const char *why = "";
-        button_walk_pending = false;
-        if (ctl_cmd_walk(&ctl, (float)BUTTON_WALK_VX, (float)BUTTON_WALK_FREQ, 0.0f, false, &why)) puts("BUTTON WALK");
-        else printf("ERROR BUTTON WALK %s\n", why);
-    }
-}
-
-/* INIT (USB command or the BOOT button): checks, turn alignment, then the controller moves to the stance; true when
+/* INIT (USB command or user key): checks, turn alignment, then the controller moves to the stance; true when
  * the controller accepted it */
 static bool cmd_init(void) {
     const char *why = "";
@@ -870,6 +824,80 @@ static bool cmd_init(void) {
     const bool ok = ctl_cmd_init(&ctl, &why);
     printf(ok ? "ACK INIT\n" : "ERROR INIT %s\n", why);
     return ok;
+}
+
+/* ------------------------------------------------------------------ user keys (stand-alone walk) */
+static ctl_keys user_keys;
+static bool key_session;
+static float usb_vstop;
+static uint64_t key_monitor_until_us;
+
+static ctl_key_action read_key_action(uint64_t now_us) {
+    if (!((float)BUTTON_WALK_FREQ > 0.0f)) return KEY_NONE;
+    if (now_us < key_monitor_until_us) {
+        /* Re-arm only after a release when returning from a read-only KEY test. */
+        user_keys = (ctl_keys){.changed_at_us = now_us};
+        return KEY_NONE;
+    }
+    const bool pressed = gpio_get(MANGO_X4_KEY1_PIN) || gpio_get(MANGO_X4_KEY2_PIN);
+    const bool busy = ctl.pending_stop || ctl.pending_init || ctl.pending_walk || ctl.pending_stand;
+    return ctl_keys_step(&user_keys, ctl.state, busy, pressed, now_us, (uint64_t)((float)BUTTON_COUNTDOWN_S * 1e6f));
+}
+
+static void key_prepare(void) {
+    if (torque_on) { puts("ERROR KEY torque already on"); return; }
+    if (!((float)BUTTON_WALK_VX >= CMD_VX_MIN && (float)BUTTON_WALK_VX <= CMD_VX_MAX &&
+          (float)BUTTON_WALK_FREQ >= GAIT_FREQ_MIN && (float)BUTTON_WALK_FREQ <= GAIT_FREQ_MAX &&
+          (float)BUTTON_VSTOP >= 5.5f && (float)BUTTON_VSTOP <= 7.0f)) {
+        puts("ERROR KEY invalid build settings");
+        return;
+    }
+    if (!cmd_init()) return;
+    usb_vstop = ctl.p.v_min_stop;
+    ctl.p.v_min_stop = BUTTON_VSTOP;
+    key_session = true;
+}
+
+static bool key_ready(const ctl_sensors *s) {
+    if (!s->ok) { puts("ERROR KEY sensor feedback or alignment unavailable"); return false; }
+    if (!(s->v_min >= ctl.p.v_min_stop)) {
+        printf("ERROR KEY voltage %.2f V below %.2f V\n", s->v_min, ctl.p.v_min_stop);
+        return false;
+    }
+    if (s->temp_max >= ctl.p.temp_stop || s->status_or) { puts("ERROR KEY servo temperature or status"); return false; }
+    if (!(s->gravity[2] <= -cosf(ctl.p.tilt_limit_deg * 0.01745329252f))) {
+        puts("ERROR KEY tilt limit"); return false;
+    }
+    return true;
+}
+
+static void apply_key_action(ctl_key_action action, const ctl_sensors *s) {
+    const char *why = "";
+    switch (action) {
+    case KEY_NONE: break;
+    case KEY_PREPARE:
+        if (key_session && !key_ready(s)) ctl.pending_init = false;
+        else if (key_session) printf("KEY PREPARE vstop=%.2f\n", ctl.p.v_min_stop);
+        break;
+    case KEY_COUNTDOWN:
+        if (key_ready(s)) printf("KEY COUNTDOWN %.1f\n", (float)BUTTON_COUNTDOWN_S);
+        else user_keys.walk_at_us = 0;
+        break;
+    case KEY_CANCEL: puts("KEY COUNTDOWN CANCELLED"); break;
+    case KEY_WALK:
+        if (!key_ready(s)) break;
+        if (ctl_cmd_walk(&ctl, (float)BUTTON_WALK_VX, (float)BUTTON_WALK_FREQ, 0.0f, false, &why)) puts("KEY WALK");
+        else printf("ERROR KEY WALK %s\n", why);
+        break;
+    case KEY_STAND:
+        if (ctl_cmd_stand(&ctl, &why)) puts("KEY STAND");
+        else printf("ERROR KEY STAND %s\n", why);
+        break;
+    case KEY_STOP:
+        ctl_cmd_stop(&ctl);
+        puts("KEY STOP");
+        break;
+    }
 }
 
 static void dispatch(char *line, const ctl_sensors *s) {
@@ -904,6 +932,13 @@ static void dispatch(char *line, const ctl_sensors *s) {
         return;
     }
     if (ctl.state != ST_OFF && strcmp(c, "IMUCAL")) { puts("ERROR BUSY (STOP first)"); return; }
+    if (!strcmp(c, "KEYS") && argc == 1) {
+        if (torque_on) { puts("ERROR KEYS torque must be off"); return; }
+        key_monitor_until_us = time_us_64() + 2000000u;
+        printf("KEYS KEY1_GPIO30=%u KEY2_GPIO31=%u\n",
+               (unsigned)gpio_get(MANGO_X4_KEY1_PIN), (unsigned)gpio_get(MANGO_X4_KEY2_PIN));
+        return;
+    }
     if (!strcmp(c, "IMUCAL")) {
         if (ctl.state == ST_WALK || ctl.state == ST_INIT) { puts("ERROR IMUCAL only in OFF / STAND"); return; }
         gyro_calibrate(2.0f);
@@ -958,6 +993,10 @@ static void dispatch(char *line, const ctl_sensors *s) {
 
 int main(void) {
     stdio_init_all();
+    gpio_init(MANGO_X4_KEY1_PIN);
+    gpio_pull_up(MANGO_X4_KEY1_PIN);
+    gpio_init(MANGO_X4_KEY2_PIN);
+    gpio_pull_up(MANGO_X4_KEY2_PIN);
     uart_init(BUS, 1000000);
     gpio_set_function(8, GPIO_FUNC_UART);
     gpio_set_function(9, GPIO_FUNC_UART);
@@ -1016,8 +1055,10 @@ int main(void) {
             if (used + 1 < sizeof(line)) line[used++] = (char)ch;
         }
 
-        button_step();
+        const ctl_key_action key_action = read_key_action(t0);
+        if (key_action == KEY_PREPARE) key_prepare();
         sense(&s, dt);
+        apply_key_action(key_action, &s);
         const ctl_state previous_state = ctl.state;
         const uint64_t t1 = time_us_64();
         ctl_step(&ctl, &s, dt, &o);
@@ -1027,6 +1068,10 @@ int main(void) {
         if (torque_on && loop_us > PERIOD_US) {
             if (++overrun_count >= OVERRUN_TICKS) ctl_host_fault(&ctl, FAULT_OVERRUN);
         } else overrun_count = 0;
+        if (key_session && (ctl.state == ST_OFF || ctl.state == ST_FAULT)) {
+            ctl.p.v_min_stop = usb_vstop;
+            key_session = false;
+        }
         if (time_us_64() > next + PERIOD_US) next = time_us_64(); /* do not try to catch up after a long command */
         if (usb && previous_state != ST_WALK && ctl.state == ST_WALK) {
             printf("WALK_HEADING target_rad=%.4f zero_error=%d\n", ctl.target_heading, ctl.walk_zero_heading_error);

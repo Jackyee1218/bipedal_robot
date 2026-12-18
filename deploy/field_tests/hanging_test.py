@@ -152,7 +152,8 @@ def stage_check(port: str, build: str) -> dict:
             m = re.search(r"state=(\S+) fault=(\S+)", line)
             info["state"], info["fault"] = (m.group(1), m.group(2)) if m else ("?", "?")
             info["fw"] = " ".join(line.split()[1:3])
-            info["io_status"] = re.findall(r"\b(?:torque|imu|imu_chip|sync_read|aligned)=\S+", line)
+            info["io_status"] = re.findall(
+                r"\b(?:torque|imu|imu_chip|sync_read|aligned|vstop|keys|key_vx|key_freq|key_delay|key_vstop)=\S+", line)
         if line.startswith("MODEL"):
             info["model"] = line.split()[1]
             m = re.search(r"build=(\S+)", line)
@@ -189,6 +190,32 @@ def stage_check(port: str, build: str) -> dict:
     else:
         print(f"[check] firmware {'OK' if info['build_ok'] else 'NEEDS FLASH'}")
     return info
+
+
+def watch_keys(port: str, seconds: float) -> None:
+    board = Board(port)
+    try:
+        status = board.ask("STATUS", "STATUS", 2.0)
+        if not any(line.startswith("STATUS ") and "state=OFF" in line and "torque=0" in line for line in status):
+            sys.exit("[keys] 控制器必須處於 OFF 且扭矩關閉。")
+        deadline = time.monotonic() + seconds
+        previous = None
+        while time.monotonic() < deadline:
+            lines = board.ask("KEYS", "KEYS ", 0.6)
+            reading = next((line for line in lines if line.startswith("KEYS ")), None)
+            if reading is None:
+                detail = next((line for line in lines if line.startswith("ERROR ")), "USB 回應逾時")
+                sys.exit(f"[keys] 讀取失敗（{detail}），請確認韌體支援 KEYS。")
+            if previous is None:
+                print(f"[keys] 逐顆按住約 1 秒再放開，共監看 {seconds:g} 秒。實測按下為 1、放開為 0。", flush=True)
+            if reading != previous:
+                print(reading, flush=True)
+                previous = reading
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        board.close()
 
 
 def stage_flash(port: str, build: str) -> None:
@@ -489,7 +516,7 @@ def stage_report(session: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stage", choices=["all", "check", "flash", "run", "report"])
+    ap.add_argument("stage", choices=["all", "check", "flash", "run", "report", "keys"])
     ap.add_argument("--mode", choices=["play", "walk"], default="play")
     ap.add_argument("--model", choices=sorted(MODELS), default="v2ft")
     ap.add_argument("--build", help="override the model's firmware_build/<name>")
@@ -539,6 +566,11 @@ def main() -> None:
         s = a.session or max((p.parent for p in (DEPLOY_OUT / "sessions").glob("*/servo_telemetry.csv")),
                              key=lambda p: p.name)
         stage_report(s)
+        return
+    if a.stage == "keys":
+        if a.seconds == 0:
+            ap.error("keys requires --seconds between 1 and 30")
+        watch_keys(a.port or find_port(), a.seconds)
         return
     a.build = a.build or model_build(a.model)
     if a.build is None:

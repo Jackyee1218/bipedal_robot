@@ -10,6 +10,9 @@
 #define PICO_DEFAULT_UART 0
 #define PICO_DEFAULT_UART_TX_PIN 28
 #define PICO_DEFAULT_UART_RX_PIN 29
+// User switch GPIOs from pinout.xlsx. The tested X4 reads high on a press.
+#define MANGO_X4_KEY1_PIN 30
+#define MANGO_X4_KEY2_PIN 31
 
 // Use standard SPI READ, avoiding assumptions about the flash's quad-enable bit.
 // Reserve only the first 2 MiB; this diagnostic image is much smaller.

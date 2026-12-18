@@ -26,8 +26,10 @@ option(USE_MPU6050 "Use the external MPU6050 on I2C0 GPIO40/GPIO41" OFF)
 set(MPU6050_CALIBRATION_HEADER "" CACHE FILEPATH "Optional MPU6050 sensor-to-body calibration header")
 set(WALK_START_MAX_DEG_S "0" CACHE STRING "WALK entry target rate limit in degrees per second (0 = disabled)")
 set(WALK_START_TICKS "25" CACHE STRING "Number of control ticks using the WALK entry limit")
-set(BUTTON_WALK_VX "0" CACHE STRING "BOOT button stand-alone WALK speed [m/s]")
-set(BUTTON_WALK_FREQ "0" CACHE STRING "BOOT button stand-alone WALK gait frequency [Hz] (0 = button disabled)")
+set(BUTTON_WALK_VX "0" CACHE STRING "User key stand-alone WALK speed [m/s]")
+set(BUTTON_WALK_FREQ "0" CACHE STRING "User key stand-alone WALK gait frequency [Hz] (0 = keys disabled)")
+set(BUTTON_COUNTDOWN_S "3" CACHE STRING "Delay after the second user key press [s]")
+set(BUTTON_VSTOP "5.5" CACHE STRING "User key session low-voltage threshold [V]")
 set(WALK_RATE_RAMP_TICKS "0" CACHE STRING "Number of ticks to blend between positive WALK target rate limits")
 set(WALK_MAX_DEG_S "0" CACHE STRING "WALK target rate limit after entry in degrees per second (0 = disabled)")
 set(FW_BUILD_ID "unknown" CACHE STRING "firmware_build folder name, shown by STATUS (build_firmware.sh)")
@@ -58,7 +60,8 @@ target_compile_definitions(biped_runtime PRIVATE PICO_BUILD=1
     USBD_PRODUCT="BIPED V2 RUNTIME" FW_BUILD_ID="${FW_BUILD_ID}"
     WALK_START_MAX_DEG_S=${WALK_START_MAX_DEG_S} WALK_START_TICKS=${WALK_START_TICKS}
     WALK_RATE_RAMP_TICKS=${WALK_RATE_RAMP_TICKS} WALK_MAX_DEG_S=${WALK_MAX_DEG_S}
-    BUTTON_WALK_VX=${BUTTON_WALK_VX} BUTTON_WALK_FREQ=${BUTTON_WALK_FREQ})
+    BUTTON_WALK_VX=${BUTTON_WALK_VX} BUTTON_WALK_FREQ=${BUTTON_WALK_FREQ}
+    BUTTON_COUNTDOWN_S=${BUTTON_COUNTDOWN_S} BUTTON_VSTOP=${BUTTON_VSTOP})
 if(NOT POLICY_FP32)
     target_compile_definitions(biped_runtime PRIVATE POLICY_INT8=1)
 endif()

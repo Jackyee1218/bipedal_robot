@@ -36,16 +36,20 @@
 - **停止並關扭矩（機器人不再被支撐！）**：傾斜 > 40°、任一伺服電壓 < 6.5 V、溫度 ≥ 60 °C、伺服狀態錯誤、關節超出極限 10°、追隨誤差 > 25° 連續 3 週期、讀取失敗連續 3 週期、推論輸出非有限值、迴圈超時連續 5 週期、USB 斷線、STOP／ESC／Ctrl-C。
 - **校正未確認前拒絕 INIT**：`robot_v2.json` 的 `verified` 是 false 時，韌體不會開扭矩。台架測試另外用 `-DALLOW_UNVERIFIED_CALIB=ON` 編譯。
 
-### 板上 BOOT 按鈕（不接電腦啟動，2026-12-18）
+### 板上 Key 1／Key 2（獨立操控）
 
-建置時給 `-DBUTTON_WALK_VX=<m/s> -DBUTTON_WALK_FREQ=<Hz>` 才會啟用（預設 0＝關閉；`v3_menu.py` 的 `b` 會帶入目前模型的預設指令，g2r／g2c 是 0.05 m/s、1.5 Hz）。
-- 在 OFF 狀態按住 BOOT **3 秒**：和 `INIT` 指令相同的檢查，平滑移到站姿，站穩 1 秒後自動用上述指令 `WALK`。
-- 在其他任何狀態（INIT、STAND、WALK、FAULT）按住 BOOT **3 秒**：`STOP`，扭矩立刻關閉（也會清除 FAULT）。**只在機器人懸空、或有人托住時使用。**
-- 每按一次只做一個動作，放開才會重新計時。不接 USB、只用電池也能用；低壓、傾斜、過熱等保護照常。
-- 按鈕用 pico-examples 的讀法（暫時讓 QSPI 片選腳浮接、在 RAM 執行、關中斷幾微秒），每個控制週期讀一次。**不要按住 BOOT 再按 RESET**，那會進燒錄模式。
-- 接著 USB 時，主控台會印 `BUTTON start`、`BUTTON WALK`、`BUTTON stop`。desktop 已編譯通過（警告 0、主機測試全過）；實機待測。
+任一顆短按都會執行相同動作。開機後需先放開兩顆鍵，韌體會過濾接點彈跳，每次放開後才接受下一按。
+
+1. 在 `OFF` 時短按，通過伺服 ID、模式、扭矩、對位、IMU、電壓及狀態檢查後才進入預備站姿。
+2. 到達 `STAND` 後短按，倒數預設 3 秒，取得正常的 IMU 與伺服回授後才進入 `WALK`。
+3. 走路時短按，平滑回站姿並保留扭矩。
+4. 托穩後再短按，關閉扭矩。初始化中短按會關扭矩，倒數中短按會取消並留在站姿。故障時短按可清除故障，再按才開始新一輪檢查。
+
+建置時以 `BUTTON_WALK_VX`、`BUTTON_WALK_FREQ` 指定指令，步頻為 0 時停用按鍵操控。`BUTTON_COUNTDOWN_S` 預設 3 秒，`BUTTON_VSTOP` 預設 5.5 V，從按鍵初始化到停止或故障全程生效。USB 測試的門檻會在該輪結束後恢復。`STATUS` 會顯示目前門檻、按鍵參數與 IMU 型號。BOOT 供燒錄使用。
 
 ### USB 指令
+
+`KEYS` 讀取芒果磚 X4 的兩顆使用者按鍵，`KEY1` 接 GPIO30，`KEY2` 接 GPIO31。以兩腳設成上拉輸入測試，左鍵按下為 `1,0`，右鍵按下為 `0,1`，兩鍵放開為 `0,0`。交接包 `pinout.xlsx` 記載按鍵另一端接地，開發此板的控制邏輯時以實測 GPIO 極性為準。此指令只在 `OFF` 且扭矩關閉時讀取腳位。
 
 `PING`、`STATUS`、`TELEM 0|1`、`BENCH`（板上推論自我測試＋計時）、`BUSTEST <次數>`（只讀，比較 sync read 和逐顆讀取的時間）、`IMUCAL`（陀螺儀偏置，需靜止）、`SCAN [max_id]`（只讀掃描匯流排：每個有回應的 ID 的型號、模式、扭矩、位置、電壓、溫度；2026-11-23 新增）、`ALIGN`（重新對準多圈零點，關節移回範圍內後使用）、`PLAY <倍速> [次數]`（站姿下慢速播放模擬步態；`TELEM 1` 時每週期輸出 `PLT` 行：10 顆的位置、目標、電壓、溫度、負載、電流）、`VSTOP <V>`（暫時調整電壓停機門檻，懸空測試用）、`JOG <關節名稱> <角度> [速度]`（只開一顆的扭矩：±15° 內、≤ 20°/s，出去 → 停 1 s → 回來 → 停 1 s，100 Hz 回報目標與實際位置；PC 送任何字元就關扭矩）、`REGDUMP <id>`、`STEP <關節> <角度> [hold_ms]`、`SWEEP <關節> <振幅> <f0> <f1> <秒>`（單顆馬達台架測試，2026-11-24，見 [`deploy/actuator_bench`](../actuator_bench/README.md)）、`INIT`、`WALK <vx> <freq> [clearance]`、`SET <vx> <freq>`、`STAND`、`STOP`。
 PC 端用 [`deploy/host/robot_cli.py`](../host/README.md) 送指令並記錄遙測（`T` 行 85 欄，表頭見程式開頭的 `HEADER`）；懸空測試用 [`deploy/field_tests/hanging_test`](../field_tests/README.md)。

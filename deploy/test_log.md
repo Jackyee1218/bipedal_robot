@@ -2,6 +2,10 @@
 
 實機測試的結果依日期記錄，新紀錄加在最上面。伺服供電的現況與歷史見 [`power_supply.md`](power_supply.md)。從 `README.md` 拆出（2026-11-18）。發現的問題同步記到 [`docs/backlog.md`](../docs/backlog.md)，進度記到 [`docs/progress.md`](../docs/progress.md)。
 
+## 2026-12-18：芒果磚使用者按鍵電位驗證
+
+- 燒錄診斷韌體 `20261218_151409`，伺服電池關閉，COM3 回報 `OFF` 與 `torque=0`。逐顆按住再放開，`KEYS` 依序回報 GPIO30／31 為 `0,0` → `1,0` → `0,0` → `0,1` → `0,0`。確認左鍵 Key 1 為 GPIO30、右鍵 Key 2 為 GPIO31，兩顆在這塊板上均為高電位有效。診斷韌體使用 `BUTTON_WALK_FREQ=0`。
+
 ## 2026-12-18：g2r 完成 30 秒平地測試
 
 - `outputs/robot_v3/deploy/sessions/20261218_143533/` 使用 `student_g2r_20261218_102212`、MPU6050 韌體 `20261218_143300`。0.05 m/s、1.5 Hz、正常航向修正、單次 5.5 V 門檻。完成 30 秒 `WALK`，最低伺服電壓 6.2 V。板子確認扭矩關閉及 `fault=NONE`，使用者目視回報有走起來。實際前向位移未量測。

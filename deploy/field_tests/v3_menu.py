@@ -17,21 +17,41 @@ DEFAULT_SECONDS = 1
 
 MENU = """
 ================ robot v3 實機測試 ================
- 模型 {model}，韌體 {build}（MPU6050）
+ 模型 {model}，韌體 {build}
  1  檢查板子、IMU 和 10 顆馬達（扭矩關閉）
  2  懸空走路
  3  地上走路
+ k  讀取 KEY1／KEY2（扭矩關閉）
  m  切換模型（g2r → g2c → v3r5）
- b  測試匯出並編譯目前模型的韌體（g2r／g2c）
+ b  設定板上按鍵，編譯並選擇是否燒錄（g2r／g2c）
  q  離開
 """
 
 
-def build_model(model: str) -> None:
+def ask_setting(label: str, default: float, limits: tuple[float, float]) -> float | None:
+    low, high = limits
+    while True:
+        value = input(f"{label}（{low:g}–{high:g}，Enter 用 {default:g}，q 取消） ").strip().lower()
+        if value == "q":
+            return None
+        if not value:
+            return default
+        try:
+            number = float(value)
+        except ValueError:
+            print("請輸入數字。")
+            continue
+        if low <= number <= high:
+            return number
+        print(f"請輸入 {low:g} 到 {high:g} 之間的數字。")
+
+
+def build_model(model: str) -> str | None:
     if "export" not in MODELS[model]:
         print(f"{model} 使用已編譯好的韌體，不需要編譯。")
         return
-    export = Path("outputs/robot_v3/deploy") / MODELS[model]["export"]
+    profile = MODELS[model]
+    export = Path("outputs/robot_v3/deploy") / profile["export"]
     if not (ROOT / export / "policy_int8.h").is_file():
         print(f"找不到 {model} 匯出，請先同步 robot-v3 分支。")
         return
@@ -40,15 +60,41 @@ def build_model(model: str) -> None:
     if not bash:
         print("找不到 Bash，請參考 deploy/firmware/README.md 準備工具鏈。")
         return
+    settings = []
+    for label, flag, default, limits in (
+        ("板上按鍵速度（m/s）", "BUTTON_WALK_VX", profile["vx"], profile["vx_range"]),
+        ("板上按鍵步頻（Hz）", "BUTTON_WALK_FREQ", profile["freq"], profile["freq_range"]),
+        ("板上按鍵低壓停機門檻（V）", "BUTTON_VSTOP", 5.5, (5.5, 7.0)),
+        ("第二次按鍵後倒數（秒）", "BUTTON_COUNTDOWN_S", 3.0, (1.0, 30.0)),
+    ):
+        value = ask_setting(label, default, limits)
+        if value is None:
+            return None
+        settings.append(f"-D{flag}={value:g}")
+    while True:
+        value = input("IMU（Enter 用外接 MPU6050，2 用板載 BMI270，q 取消） ").strip().lower()
+        if value == "q":
+            return None
+        if value in ("", "2"):
+            break
+        print("請按 Enter、輸入 2 或 q。")
+    imu_args = ["-DUSE_MPU6050=OFF"]
+    if not value:
+        calibration = (ROOT / "deploy/calibration/robot_v3_mpu6050.h").as_posix()
+        imu_args = ["-DUSE_MPU6050=ON", f"-DMPU6050_CALIBRATION_HEADER:FILEPATH={calibration}"]
     subprocess.run([bash, "deploy/firmware/build_host_tests.sh", export.as_posix()], cwd=ROOT, env=ENV, check=True)
-    calibration = (ROOT / "deploy/calibration/robot_v3_mpu6050.h").as_posix()
-    subprocess.run([bash, "deploy/firmware/build_firmware.sh", export.as_posix(),
-                    "-DUSE_MPU6050=ON", f"-DMPU6050_CALIBRATION_HEADER:FILEPATH={calibration}",
-                    "-DWALK_START_MAX_DEG_S=60", "-DWALK_START_TICKS=25", "-DWALK_RATE_RAMP_TICKS=15",
-                    "-DWALK_MAX_DEG_S=300",
-                    # BOOT button stand-alone walk (hold 3 s: start / torque off) with the model's default command
-                    f"-DBUTTON_WALK_VX={MODELS[model]['vx']}", f"-DBUTTON_WALK_FREQ={MODELS[model]['freq']}"],
-                   cwd=ROOT, env=ENV, check=True)
+    result = subprocess.run([bash, "deploy/firmware/build_firmware.sh", export.as_posix(), *imu_args,
+                             "-DWALK_START_MAX_DEG_S=60", "-DWALK_START_TICKS=25", "-DWALK_RATE_RAMP_TICKS=15",
+                             "-DWALK_MAX_DEG_S=300", *settings], cwd=ROOT, env=ENV, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    print(result.stdout, end="", flush=True)
+    result.check_returncode()
+    artifact = next((line.removeprefix("[firmware] ") for line in result.stdout.splitlines()
+                     if line.startswith("[firmware] ") and line.endswith("/biped_runtime.uf2")), None)
+    if artifact:
+        return Path(artifact).parent.name
+    print("編譯完成，但找不到程式回報的 UF2 路徑。")
+    return None
 
 
 def run(model: str, build: str, stage: str, *args: str, watch: str | None = None) -> bool:
@@ -138,7 +184,7 @@ def main() -> None:
         build = "20261215_211651" if model == "v3r5" else model_build(model)
         print(MENU.format(model=model, build=build or "待編譯"))
         try:
-            choice = input("請選擇 1、2、3、m、b 或 q。 ").strip().lower()
+            choice = input("請選擇 1、2、3、k、m、b 或 q。 ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return
         try:
@@ -147,7 +193,11 @@ def main() -> None:
             if choice == "m":
                 model = MODEL_CHOICES[(MODEL_CHOICES.index(model) + 1) % len(MODEL_CHOICES)]
             elif choice == "b":
-                build_model(model)
+                built = build_model(model)
+                if built:
+                    check(model, built)
+            elif choice == "k":
+                run(model, build or "", "keys", "--seconds", "20")
             elif choice in ("1", "2", "3") and build is None:
                 print(f"請先按 b 編譯 {model} 韌體。")
             elif choice == "1":
@@ -155,7 +205,7 @@ def main() -> None:
             elif choice in ("2", "3"):
                 walk(model, build, "hang" if choice == "2" else "floor")
             else:
-                print("請輸入 1、2、3、m、b 或 q。")
+                print("請輸入 1、2、3、k、m、b 或 q。")
         except subprocess.CalledProcessError as error:
             print(f"編譯或主機測試失敗（結束碼 {error.returncode}）。")
         except EOFError:

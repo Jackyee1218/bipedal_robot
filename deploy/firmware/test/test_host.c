@@ -375,6 +375,45 @@ static void test_controller(void) {
     CHECK(c.state == ST_WALK && fabsf(c.obs[8] - 0.25f) < 1e-6f, "ordinary WALK restores heading correction");
 }
 
+static void test_user_keys(void) {
+    puts("[controller] user key sequence and debounce");
+    const uint64_t delay = 3000000;
+    ctl_keys keys = {0};
+    CHECK(ctl_keys_step(&keys, ST_OFF, false, true, 100000, delay) == KEY_NONE, "held at boot");
+    CHECK(ctl_keys_step(&keys, ST_OFF, false, true, 150000, delay) == KEY_NONE, "held at boot never arms");
+    ctl_keys_step(&keys, ST_OFF, false, false, 200000, delay);
+    ctl_keys_step(&keys, ST_OFF, false, false, 240000, delay);
+    ctl_keys_step(&keys, ST_OFF, false, true, 300000, delay);
+    ctl_keys_step(&keys, ST_OFF, false, false, 319000, delay);
+    ctl_keys_step(&keys, ST_OFF, false, true, 330000, delay);
+    CHECK(ctl_keys_step(&keys, ST_OFF, false, true, 360000, delay) == KEY_NONE, "bounce does not start INIT");
+    CHECK(ctl_keys_step(&keys, ST_OFF, false, true, 370000, delay) == KEY_PREPARE, "first press prepares");
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, true, 600000, delay) == KEY_NONE, "hold does not start countdown");
+    ctl_keys_step(&keys, ST_STAND, false, false, 650000, delay);
+    ctl_keys_step(&keys, ST_STAND, false, false, 690000, delay);
+    ctl_keys_step(&keys, ST_STAND, false, true, 750000, delay);
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, true, 790000, delay) == KEY_COUNTDOWN, "second press starts countdown");
+    ctl_keys_step(&keys, ST_STAND, false, false, 810000, delay);
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, false, 3789999, delay) == KEY_NONE, "no WALK before three seconds");
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, false, 3790000, delay) == KEY_WALK, "WALK at three seconds");
+    ctl_keys_step(&keys, ST_WALK, false, true, 4000000, delay);
+    CHECK(ctl_keys_step(&keys, ST_WALK, false, true, 4040000, delay) == KEY_STAND, "third press keeps torque in STAND");
+    ctl_keys_step(&keys, ST_STAND, false, false, 4100000, delay);
+    ctl_keys_step(&keys, ST_STAND, false, false, 4140000, delay);
+    ctl_keys_step(&keys, ST_STAND, false, true, 4200000, delay);
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, true, 4240000, delay) == KEY_STOP, "fourth press releases torque");
+
+    keys = (ctl_keys){.released = true, .walk_at_us = 5000000};
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, true, 4990000, delay) == KEY_NONE, "press at deadline defers WALK");
+    CHECK(ctl_keys_step(&keys, ST_STAND, false, true, 5030000, delay) == KEY_CANCEL, "press cancels countdown");
+    keys = (ctl_keys){.walk_at_us = 6000000};
+    CHECK(ctl_keys_step(&keys, ST_STAND, true, false, 5900000, delay) == KEY_NONE && !keys.walk_at_us,
+          "USB commands cancel countdown");
+    keys.walk_at_us = 6000000;
+    CHECK(ctl_keys_step(&keys, ST_FAULT, false, false, 6000000, delay) == KEY_NONE && !keys.walk_at_us,
+          "a fault prevents deferred WALK");
+}
+
 int main(int argc, char **argv) {
     if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--skip-golden-rollout"))) {
         printf("usage: test_host <export_dir> [--skip-golden-rollout]\n");
@@ -388,6 +427,7 @@ int main(int argc, char **argv) {
     if (argc == 2) test_golden_rollout(argv[1]);
     else puts("[obs] golden rollout skipped (export has no rollout data)");
     test_controller();
+    test_user_keys();
     printf(failures ? "FAILED: %d check(s)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }
