@@ -188,6 +188,11 @@ def apply_v3_g2_profile(cfg: Sim2RealCfg) -> None:
     # g2d (2026-12-16): g2b plus the flat rounds-2/3 roll and tail terms (flat_pipeline V3_G2_REWARDS), for the small-bump teacher
     t.reward_presets["g2d"] = {**t.reward_presets["g2b"], "roll_excess": -20.0, "tail_motion": -10.0}
     t.env_presets["swing_g2d"] = {**t.env_presets["swing_g2b"], "feet_gap_target": 0.019, "tail_pitch_ref": 0.314}
+    # g2r (2026-12-18, decisions.md #44): g2b on the measured mass layout / crouch start / pitch zero errors
+    # (dr_gait_fast_train_v6) plus a torso pitch limit: g2c leaned 5.6-7 deg forward in sim and fell forward on the robot.
+    # pitch_excess -20 (as roll_excess): g2c's 6 deg costs ~0.07 rad x 20 = 1.4 per s (~-28 per 20 s episode vs track_vx ~28).
+    t.reward_presets["g2r"] = {**t.reward_presets["g2b"], "pitch_excess": -20.0}
+    t.env_presets["swing_g2r"] = {**t.env_presets["swing_g2b"], "pitch_free": 0.035}
 
 
 V3_G2_FLAT_FINAL = "outputs/robot_v3/control/flat_pipeline/g2/iter1_distill_20261216_093146/model.pt"

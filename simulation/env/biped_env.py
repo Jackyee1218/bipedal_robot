@@ -534,6 +534,9 @@ class BipedWalkEnv(DirectRLEnv):
         if w.roll_excess != 0.0:  # robot v3 gait 2: torso roll beyond roll_free
             roll = torch.asin(self.projected_gravity[:, 1].clamp(-1.0, 1.0)).abs()
             terms["roll_excess"] = (roll - c.roll_free).clamp_min(0)
+        if w.pitch_excess != 0.0:  # robot v3 g2r: torso pitch beyond pitch_free (forward lean > 0)
+            pitch = torch.asin(self.projected_gravity[:, 0].clamp(-1.0, 1.0)).abs()
+            terms["pitch_excess"] = (pitch - c.pitch_free).clamp_min(0)
         if w.tail_motion != 0.0:  # robot v3 gait 2: tail swing amplitude (the last two action joints are the tail)
             tail = self.leg_pos[:, -2:] - self.default_leg_pos[:, -2:]
             terms["tail_motion"] = torch.square(tail[:, 0]) + torch.square(tail[:, 1] - c.tail_pitch_ref)
@@ -631,7 +634,12 @@ class BipedWalkEnv(DirectRLEnv):
                 if v is not None:
                     self._obs_noise[self.layout.slices()[k]] = v
         self._heading_bias = torch.zeros(n, device=dev) if dr.heading_bias is not None else None
-        self._joint_offset = torch.zeros(n, self.num_legs, device=dev) if dr.joint_offset is not None else None
+        self._joint_offset = (torch.zeros(n, self.num_legs, device=dev)
+                              if dr.joint_offset is not None or dr.joint_offset_pitch is not None else None)
+        self._pitch_joint_ids = [i for i, nm in enumerate(self.rb.ACTION_JOINT_NAMES)
+                                 if any(k in nm for k in ("hip_pitch", "knee", "ankle"))]
+        self._init_offset = (torch.tensor(self.cfg.init_pose_offset, dtype=torch.float32, device=dev)
+                             if self.cfg.init_pose_offset is not None else None)
         self._imu_rot = torch.eye(3, device=dev).repeat(n, 1, 1) if dr.imu_tilt is not None else None
         # privileged values (interface v2); scales are 1 unless randomised
         self._gain_scale = torch.ones(n, 3, device=dev)  # kp, kd, effort
@@ -736,10 +744,16 @@ class BipedWalkEnv(DirectRLEnv):
             self._gain_scale[env_ids, idx] = s.squeeze(-1)
         if self._heading_bias is not None:
             self._heading_bias[env_ids] = uniform((-dr.heading_bias, dr.heading_bias))
-        if self._joint_offset is not None:
+        if dr.joint_offset is not None:
             mag = torch.empty(k, self.num_legs, device=dev).uniform_(*dr.joint_offset)
             sign = torch.randint(0, 2, (k, self.num_legs), device=dev).float() * 2 - 1
             self._joint_offset[env_ids] = mag * sign
+        elif self._joint_offset is not None:
+            self._joint_offset[env_ids] = 0.0
+        if dr.joint_offset_pitch is not None:
+            ids = torch.tensor(self._pitch_joint_ids, device=dev)
+            add = torch.empty(k, len(ids), device=dev).uniform_(*dr.joint_offset_pitch)
+            self._joint_offset[env_ids.unsqueeze(-1), ids] += add
         if self._imu_rot is not None:  # rotation by `angle` about a random horizontal axis (Rodrigues)
             angle, az = uniform(dr.imu_tilt), uniform((0.0, 2 * math.pi))
             axis = torch.stack((torch.cos(az), torch.sin(az), torch.zeros_like(az)), dim=-1)
@@ -837,6 +851,14 @@ class BipedWalkEnv(DirectRLEnv):
         )  # XYZW
         root_vel = torch.zeros_like(self.robot.data.default_root_vel.torch[env_ids])
         joint_pos = self.robot.data.default_joint_pos.torch[env_ids].clone()
+        if self._init_offset is not None:  # cfg.init_pose_offset: start from a pose closer to the gait
+            mix = uniform(self.cfg.init_pose_mix)
+            off = mix.unsqueeze(-1) * self._init_offset
+            joint_pos[:, self.leg_ids] += off
+            self.q_target[env_ids] = self.default_leg_pos[env_ids] + off
+            self.actions[env_ids] = (off / itf.ACTION_SCALE).clamp(-itf.ACTION_CLIP, itf.ACTION_CLIP)
+            self.prev_actions[env_ids] = self.actions[env_ids]
+            root_pose[:, 2] += mix * self.cfg.init_root_dz
         noise = torch.empty(n, self.num_legs, device=dev).uniform_(-self.cfg.init_joint_noise, self.cfg.init_joint_noise)
         joint_pos[:, self.leg_ids] += noise
         joint_vel = torch.zeros_like(joint_pos)

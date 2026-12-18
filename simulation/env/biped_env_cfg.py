@@ -80,6 +80,9 @@ class RewardWeightsCfg:
     roll_excess: float = 0.0
     """max(|torso roll| - ``roll_free``, 0) [rad] (robot v3 gait 2, 2026-12-16: PPO round 2 grew the sway 3.9 -> 5.4 deg against the
     small-sway request; ``orientation`` also pays for the commanded pitch / roll it needs). Only computed when weighted."""
+    pitch_excess: float = 0.0
+    """max(|torso pitch| - ``pitch_free``, 0) [rad] (robot v3 g2r, 2026-12-18: g2c leaned 5.6-7 deg forward in sim and fell
+    forward on the robot). Only computed when weighted."""
     tail_motion: float = 0.0
     """dyaw^2 + (dpitch - ``tail_pitch_ref``)^2 [rad^2], d = from the default pose (robot v3 gait 2: small tail swing; PPO round 2 grew it 11.9 -> 14.5 deg).
     Only computed when weighted."""
@@ -128,6 +131,10 @@ class DomainRandCfg:
     """Servo zero-point (calibration) error [rad]: per episode and joint, magnitude uniform in the range and a random
     sign. The servo reports q - offset and drives to target + offset, so the real pose differs from what the policy
     believes (evaluation/generalization stress_v3, 2026-10-15)."""
+    joint_offset_pitch: tuple[float, float] | None = None
+    """Extra servo zero-point error of the sagittal joints (hip pitch, knee, ankle pitch) [rad], per episode and joint,
+    uniform in the range (signed: give e.g. (-0.05, 0.05)); added to ``joint_offset`` when both are set. Robot v3 g2r
+    (2026-12-18): the robot stood ~3 deg nose-down at the default pose, most likely a 3-4 deg knee zero error."""
     imu_tilt: tuple[float, float] | None = None
     """IMU mounting tilt [rad]: per episode, angle uniform in the range about a random horizontal axis; rotates the
     observed gravity direction and angular velocity (stress_v3)."""
@@ -244,6 +251,14 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     init_joint_noise: float = 0.05
     """Uniform noise on the action joint positions at reset [rad]."""
     init_phase_random: bool = False
+    init_pose_offset: tuple | None = None
+    """Start pose at reset as an offset from the default (action-zero) pose of the action joints [rad], scaled per episode by
+    ``init_pose_mix``; None (default) = the default pose. The policy's last action starts at offset / ACTION_SCALE, as the
+    firmware sets it at WALK entry from its stand pose (robot v3 g2r, 2026-12-18: start from a pose close to the gait)."""
+    init_pose_mix: tuple[float, float] = (1.0, 1.0)
+    """Per-episode scale of ``init_pose_offset``, uniform in the range."""
+    init_root_dz: float = 0.0
+    """Root height change at ``init_pose_mix`` 1 [m] (the crouch lowers the base; linear in the mix)."""
     """Start the gait clock at a random phase instead of 0."""
     settle_time: float = 0.1
     """Touchdowns during the first ``settle_time`` seconds (initial landing) are not counted as steps [s]."""
@@ -296,6 +311,8 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     """[m] capture-point margin inside the stance sole below which the ``cp_margin`` term penalises."""
     roll_free: float = 0.07
     """[rad] torso roll that ``roll_excess`` lets through (4 deg; g2 teacher 2.7 deg, flat round 1 3.9 deg)."""
+    pitch_free: float = 0.035
+    """[rad] torso pitch that ``pitch_excess`` lets through (2 deg)."""
     tail_pitch_ref: float = 0.0
     """[rad] tail pitch offset from the default pose around which ``tail_motion`` measures (the g2 teacher holds 0.314)."""
     rated_torque: float = 0.294

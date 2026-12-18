@@ -94,3 +94,15 @@
 | `probe:<欄位>` | 只開一個中等範圍的項目（診斷用，不是訓練場景） |
 | `stress_v2/<條件>` | 04 壓力測試 v2（2026-10-09）：重做 v1 的斜坡與台階（加平地對照），跌倒高度改以腳下地面為基準 |
 | `stress_v1/<條件>` | 04 壓力測試（2026-10-09）：56 個條件，一次只改一個因素（延遲、凸起、斜坡、台階、摩擦、馬達、質量、推擠、IMU、指令），其餘同 `flat_v1`；只用於評估，已凍結。說明見 [`evaluation/generalization/README.md`](../../evaluation/generalization/README.md) |
+
+**g2r 新增（2026-12-18，`docs/decisions.md` #44，預設關閉；改完後 `flat_fast_v3` 的 g2c 評估 `regress_g2r` 與原紀錄 IDENTICAL）**：
+- `init_pose_offset`／`init_pose_mix`／`init_root_dz`：重置時從「預設站姿＋mix × 偏移」起步，mix 每個 episode 在範圍內隨機；上一次動作從「偏移 ÷ 0.25」開始（和韌體進 WALK 時一樣），機身高度依 mix 線性降低。
+- `dr.joint_offset_pitch`：髖 pitch、膝、踝的伺服零點誤差，每個 episode、每個關節在範圍內均勻取值，帶正負號；可和 `joint_offset` 疊加。
+- 獎勵 `pitch_excess`：機身前後傾超過 `pitch_free`（預設 2°）的部分。
+- 場景：
+  - `dr_gait_fast_train_v6`：訓練用。實測質量配置（尾端 22–34 g、底座重心 −16～0 mm，全身重心在踝前 4–20 mm），pitch 零點 ±3°，從預設站姿到直立蹲之間隨機起步。
+  - `flat_fast_v4`：實測標稱配置，從直立蹲起步；`flat_fast_v4_default` 同條件但從預設站姿起步。
+  - `slippery_fast_v4`：同 `flat_fast_v4`，摩擦 0.18–0.22。
+  - `dr_fast_v5`：中等隨機化評估，含新的質量配置、零點與起步。
+
+  起步站姿的選定見 `outputs/robot_v3/control/sim2real/g2/start_pose/README.md`。

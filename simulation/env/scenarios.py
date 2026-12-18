@@ -397,3 +397,29 @@ SCENARIOS.update({
                                                       "foot_friction_low_mix": (0.30, 0.15, 0.30)}, "gait_var": _GAIT_VAR_V2},
     "slippery15_fast_v3": {**_FAST_CMD_V3, "dr": {**SCENARIOS["slippery_fast_v3"]["dr"], "foot_friction": (0.14, 0.16)}},
 })
+
+# Gait 2 retrain "g2r" (2026-12-18, decisions.md #44; field measurements in deploy/test_log.md 12-18): the robot's whole-body CoM is
+# 10-15 mm ahead of the ankle axis (pencil balance 30-35 mm behind the toe; the *_v3/v4 nominal was 3.8 mm behind), tail tip 32 g at
+# 18-20 cm + ~10 g bracket (~28 g at the model's 250 mm), 690 g in all; the robot stood ~3 deg nose-down at the default pose (a knee
+# zero ~3.5 deg less flexed than reported reproduces +3.6 deg / CoM +18.7 mm). With that layout plus 3 deg, g2c fell 56-97 % in sim
+# as on the robot (issues/20261217_g2c_forward_com). New: start from an upright crouch close to the gait (g2/start_pose: hip -13,
+# knee +26, ankle -13, tail pitch +12 deg from the default; standing there pitch -0.6 deg, CoM +8.5 mm, base 10 mm lower, static
+# torque <= 0.08 N m) and train on random mixes between the default stance and it; pitch-joint zero errors +-3 deg.
+_REAL_MASS_NOMINAL_B = {"tail_tip_mass": (0.026, 0.030), "base_com_x_shift": (-0.010, -0.006), "mass_scale": (0.90, 0.92)}
+_REAL_MASS_DR_C = {"tail_tip_mass": (0.022, 0.034), "base_com_x_shift": (-0.016, 0.0)}  # whole-body CoM ~4-20 mm ahead
+_STAND_G2R = {"init_pose_offset": tuple(float(np.radians(v)) for v in (0, -13, 26, -13, 0, -13, 26, -13, 0, 12)),
+              "init_root_dz": -0.010}
+_PITCH_ZERO = {"joint_offset_pitch": (-0.052, 0.052)}
+_FLAT_REAL_V4 = {**_SLOW_SERVO, **_REAL_MASS_NOMINAL_B, "action_delay_phys_steps": (4, 6), "foot_friction": (0.25, 0.8),
+                 "target_rate_limit": _FW_RATE}
+SCENARIOS.update({
+    "dr_gait_fast_train_v6": {**_FAST_CMD_V3, **_STAND_G2R, "init_pose_mix": (0.0, 1.0),
+                              "dr": {**_MODERATE_DR_V3, **_REAL_MASS_DR_C, **_PITCH_ZERO, **_SLOW_SERVO, "target_rate_limit": _FW_RATE},
+                              "gait_var": _GAIT_VAR_V2},
+    # evaluation on the measured layout: start from the crouch (deploy stand pose) / from the default stance (old firmware, g2c)
+    "flat_fast_v4": {**_FAST_CMD_V3, **_STAND_G2R, "dr": _FLAT_REAL_V4},
+    "flat_fast_v4_default": {**_FAST_CMD_V3, "dr": _FLAT_REAL_V4},
+    "slippery_fast_v4": {**_FAST_CMD_V3, **_STAND_G2R, "dr": {**_FLAT_REAL_V4, "foot_friction": (0.18, 0.22)}},
+    "dr_fast_v5": {**_FAST_CMD_V3, **_STAND_G2R, "init_pose_mix": (0.0, 1.0),
+                   "dr": {**_MODERATE_DR_V3, **_REAL_MASS_DR_C, **_PITCH_ZERO, **_SLOW_SERVO, "target_rate_limit": _FW_RATE}},
+})
