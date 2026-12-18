@@ -251,6 +251,10 @@ g2c teacher `model_499` 接續 1000 次（`sim2real/g2/teacher_g2r_20261218_0920
 - 成功率偏低主要是速度比門檻（0.75–0.84），跌倒都是 0–1%。舊標稱配置（`flat_fast_v3`）速度比 0.75，因為它已經改成適應前移的重心。
 - 影片：`sim2real/g2/videos_flat_fast_v4_g2r_20261218_105521`、`videos_slippery_fast_v4_g2r_20261218_110456`。
 
+### g2r 首次完成平地實測（2026-12-18）
+
+`deploy/sessions/20261218_143533` 使用 MPU6050 韌體 `20261218_143300`、0.05 m/s、1.5 Hz、正常航向修正與單次 5.5 V 門檻，完成 30 秒 `WALK`（1502 筆），最低伺服電壓 6.2 V，確認關閉扭矩且無故障。排除起步 0.8 秒後，以 P95−P5 計算髖俯仰擺幅左 12.3°、右 10.5°，膝擺幅左 18.5°、右 17.0°。使用者目視回報有走起來，實際前向位移未量測。
+
 # robot v2
 
 機器人：`custom_biped` v2（tag `robot-v2`，0.670 kg；大腿 70、小腿 55 mm，膝 0–110°；其他同 v1）。評估集、判定與 v1 相同（sim-to-real 判定，`rescore.py`）。過程見 [`control/sim2real/log_robot_v2.md`](../control/sim2real/log_robot_v2.md)。
