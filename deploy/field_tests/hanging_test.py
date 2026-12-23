@@ -279,8 +279,12 @@ def key_pressed() -> str | None:
     return ch if ch not in ("\x00", "\xe0") else (msvcrt.getwch() and "?")
 
 
-def hold_until_key(b: Board, w, prompt: str) -> str:
-    """Keep logging telemetry while the robot holds its pose, until a key; returns the key ('q' cancels)."""
+ENTER_KEYS = ("\r", "\n")
+TORQUE_OFF_KEYS = ("\x1b", "x")  # during WALK: Esc / x = immediate STOP; Space / Enter = STAND
+
+
+def hold_until_key(b: Board, w, prompt: str, accepted: tuple[str, ...] | None = None) -> str:
+    """Keep logging telemetry while the robot holds its pose until an accepted key."""
     print(prompt, flush=True)
     while True:
         for line in b.lines(0.1):
@@ -293,16 +297,16 @@ def hold_until_key(b: Board, w, prompt: str) -> str:
             elif line.startswith("ERROR"):
                 raise RuntimeError(line)
         k = key_pressed()
-        if k:
+        if k and (accepted is None or k.lower() in accepted):
             return k.lower()
 
 
-def countdown(b: Board, w, seconds: int = 3) -> bool:
-    """Log telemetry for `seconds` before WALK so the hands can leave the robot; any key cancels (returns False)."""
+def countdown(b: Board, w, seconds: int = 3) -> str | None:
+    """Log telemetry during the countdown and return the key that cancelled it, if any."""
     for n in range(seconds, 0, -1):
-        print(f"\r[run] WALK in {n} s (any key cancels)   ", end="", flush=True)
-        end = time.time() + 1.0
-        while time.time() < end:
+        print(f"\r[run] WALK in {n} s (Esc / x / q cancels)   ", end="", flush=True)
+        end = time.monotonic() + 1.0
+        while time.monotonic() < end:
             for line in b.lines(0.05):
                 if line.startswith("T "):
                     row = t_to_servo_row(line)
@@ -310,11 +314,12 @@ def countdown(b: Board, w, seconds: int = 3) -> bool:
                         w.writerow(row)
                         if row[1] == STATE_FAULT:
                             raise RuntimeError("FAULT while standing (see console.log)")
-            if key_pressed():
+            key = key_pressed()
+            if key and key not in ENTER_KEYS:
                 print()
-                return False
+                return key
     print()
-    return True
+    return None
 
 
 MAX_CONTINUOUS_S = 300.0  # --seconds 0: walk until a key, at most this long (battery)
@@ -335,8 +340,6 @@ def steer(b: Board, key: str, a, state: dict) -> bool:
         b.send(f"SET {a.vx if key == 'w' else 0} {a.freq}")
     return True
 
-
-TORQUE_OFF_KEYS = ("\x1b", "x")  # during a walk: Esc / x = STOP at once (torque off); any other key = STAND (torque on)
 
 
 def stage_run(port: str, a) -> Path:
@@ -401,12 +404,13 @@ def stage_run(port: str, a) -> Path:
             where = ("Put the robot on the floor, let go, keep your hands close." if floor
                      else "Keep the feet and tail hanging free.")
             k = hold_until_key(b, w, f"[run] STAND (fixed stance). {where} Press Enter to WALK after a 3 s countdown, "
-                                     "q to cancel. During the walk: Space / Enter = back to STAND (torque on), "
-                                     "Esc / x = torque OFF at once.")
-            if k == "q":
-                raise RuntimeError("cancelled before WALK")
-            if not countdown(b, w):
-                raise RuntimeError("cancelled during the countdown")
+                                     "Esc / x / q to cancel. During the walk: Space / Enter = back to STAND (torque on), "
+                                     "Esc / x = torque OFF at once.", accepted=ENTER_KEYS + TORQUE_OFF_KEYS + ("q",))
+            if k not in ENTER_KEYS:
+                raise RuntimeError(f"cancelled before WALK (key={k!r})")
+            cancel_key = countdown(b, w)
+            if cancel_key is not None:
+                raise RuntimeError(f"cancelled during the countdown (key={cancel_key!r})")
             walk_cmd = f"WALK {0 if pad else a.vx} {a.freq}"  # gamepad: march in place until the stick is pushed
             if a.clearance:
                 walk_cmd += f" {a.clearance}"

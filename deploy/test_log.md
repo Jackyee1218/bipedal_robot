@@ -6,6 +6,14 @@
 
 - 板上 RAM 匯出 [`20261223_183030_log_g2t2_20261223_182056`](../outputs/robot_v3/deploy/sessions/20261223_183030_log_g2t2_20261223_182056/README.md)，完整 880 筆。已記錄 Xbox 速度指令 0.08 m/s、步頻 1.5 Hz、外接 MPU6050 與板上模式 5.5 V 保護。到達 `WALK` 後約 11.14 秒，故障幀為 5.4 V，確認扭矩關閉。故障鎖定已清除以讀取 RAM，清除前的 `STATUS` 一併保留。
 
+## 2026-12-23：芒果磚 X4 板上 RM2 藍牙診斷
+
+- 交接腳位表確認 GPIO36 為 `WL_REG_ON`、GPIO37 為雙向資料和 IRQ、GPIO38 為片選、GPIO39 為時脈。Pico SDK 2.1.1 使用該版指定的 `cyw43-driver` 與 `btstack`。
+- 手把是 Xbox Series X|S Robot White，USB 連筆電為 `045E:0B12`，以 Type-C 線供電並連到 Windows 藍牙時為 `BTHLE`、HID `045E:0B13`。板上測試期間伺服電池關閉。
+- 韌體 `rm2_diagnostic/20261223_154319/mango_rm2_diagnostic.uf2` 的 HCI 回報 `driver=1 ready=1`。基準掃描 10 秒收到 1249 筆，Xbox 0 筆。將手把切到配對模式後重掃 10 秒，收到 1521 筆，其中 68 筆是名稱以 `Xbox` 開頭的廣播或掃描回應。
+- 配對診斷版 `20261223_155221` 完成配對並找到 HID 服務，但沒有計入 BTstack 以 `HCI_EVENT_GATTSERVICE_META` 作為封包類型送出的輸入。修正後 `20261223_155759` 掃到手把時 RSSI 為 −56 dBm，依序回報 `XBOX LINK UP`、`XBOX PAIRED`、`XBOX HID READY`。使用者先按 A，再向左右推左搖桿；控制板共收到 47 筆 HID 報告、6 筆不同於前一筆的輸入，含按鍵按下與放開及左搖桿變化。
+- 測完燒回測試前的 g2r `20261218_161919`，確認 COM3 回報 `OFF`、`torque=0`、`fault=NONE`。
+
 ## 2026-12-18：芒果磚使用者按鍵電位驗證
 
 - 燒錄診斷韌體 `20261218_151409`，伺服電池關閉，COM3 回報 `OFF` 與 `torque=0`。逐顆按住再放開，`KEYS` 依序回報 GPIO30／31 為 `0,0` → `1,0` → `0,0` → `0,1` → `0,0`。確認左鍵 Key 1 為 GPIO30、右鍵 Key 2 為 GPIO31，兩顆在這塊板上均為高電位有效。診斷韌體使用 `BUTTON_WALK_FREQ=0`。

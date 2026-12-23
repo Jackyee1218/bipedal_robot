@@ -46,6 +46,15 @@
 #include "policy.h"
 #include "robot_config.h"
 #include "runlog.h"
+#ifdef XBOX_BLE_RUNTIME
+#include "xbox_ble_rp2350.h"
+#ifndef HEADING_ERROR_CLIP
+#error Xbox BLE walking requires an export trained for heading commands (g2t2).
+#endif
+static xbox_control xbox;
+static xbox_start_key start_key;
+static bool xbox_owned;
+#endif
 
 #ifdef MPU6050_CALIBRATION_HEADER
 #include MPU6050_CALIBRATION_HEADER
@@ -418,6 +427,12 @@ static void print_status(const ctl_sensors *s) {
            ctl.p.freq_min, ctl.p.freq_max, CLEARANCE_MAX, FW_BUILD_ID, HAVE_PLAYBACK_FLAG);
     printf("IMU gravity=%.3f %.3f %.3f heading_deg=%.1f\n", s->gravity[0], s->gravity[1], s->gravity[2],
            s->heading * 57.2958f);
+#ifdef XBOX_BLE_RUNTIME
+    const xbox_sample pad = xbox_ble_snapshot(false);
+    printf("XBOX ready=%d pairing=%d connected=%d input=%d owner=%d vx=%.3f freq=%.2f armed=%d countdown=%d\n",
+           pad.radio_ready, pad.pairing, pad.connected, xbox_input_live(&pad, to_ms_since_boot(get_absolute_time())),
+           xbox_owned, (float)XBOX_WALK_VX, (float)XBOX_WALK_FREQ, xbox.armed, xbox.countdown);
+#endif
 #ifdef IMU_FIFO
     printf("IMUFIFO samples_per_period=%.2f read_us=%lu resets=%lu\n",
            imu_periods ? (double)imu_samples / imu_periods : 0.0, (unsigned long)imu_us, (unsigned long)imu_fifo_resets);
@@ -925,29 +940,51 @@ static float usb_vstop;
 static uint64_t key_monitor_until_us;
 
 static ctl_key_action read_key_action(uint64_t now_us) {
+#ifndef XBOX_BLE_RUNTIME
     if (!((float)BUTTON_WALK_FREQ > 0.0f)) return KEY_NONE;
+#endif
     if (now_us < key_monitor_until_us) {
         /* Re-arm only after a release when returning from a read-only KEY test. */
         user_keys = (ctl_keys){.changed_at_us = now_us};
+#ifdef XBOX_BLE_RUNTIME
+        start_key = (xbox_start_key){.changed_ms = (uint32_t)(now_us / 1000u)};
+#endif
         return KEY_NONE;
     }
     const bool pressed = gpio_get(MANGO_X4_KEY1_PIN) || gpio_get(MANGO_X4_KEY2_PIN);
     const bool busy = ctl.pending_stop || ctl.pending_init || ctl.pending_walk || ctl.pending_stand;
+#ifdef XBOX_BLE_RUNTIME
+    if (ctl.state == ST_OFF && !torque_on) {
+        ctl_keys_step(&user_keys, ST_OFF, busy, false, now_us, 0);
+        if (!busy) {
+            const xbox_key_action action = xbox_start_key_step(&start_key, pressed, (uint32_t)(now_us / 1000u));
+            if (action == XBOX_KEY_SHORT && (float)BUTTON_WALK_FREQ > 0.0f) return KEY_PREPARE;
+            if (action == XBOX_KEY_PAIR) puts(xbox_ble_request_pair() ? "XBOX PAIRING" : "ERROR XBOX pairing unavailable");
+            return KEY_NONE;
+        }
+    }
+    start_key = (xbox_start_key){.changed_ms = (uint32_t)(now_us / 1000u)};
+    if (xbox_owned && ctl.state == ST_STAND) user_keys.stopped_walking = true;
+    if (!xbox_owned && !((float)BUTTON_WALK_FREQ > 0.0f)) return KEY_NONE;
+#endif
     return ctl_keys_step(&user_keys, ctl.state, busy, pressed, now_us, (uint64_t)((float)BUTTON_COUNTDOWN_S * 1e6f));
 }
 
-static void key_prepare(void) {
-    if (torque_on) { puts("ERROR KEY torque already on"); return; }
-    if (!((float)BUTTON_WALK_VX >= CMD_VX_MIN && (float)BUTTON_WALK_VX <= CMD_VX_MAX &&
-          (float)BUTTON_WALK_FREQ >= GAIT_FREQ_MIN && (float)BUTTON_WALK_FREQ <= GAIT_FREQ_MAX &&
+static bool standalone_prepare(float vx, float freq) {
+    if (torque_on) { puts("ERROR standby torque already on"); return false; }
+#ifdef XBOX_BLE_RUNTIME
+    if (xbox_ble_snapshot(false).pairing) { puts("ERROR XBOX pairing in progress"); return false; }
+#endif
+    if (!(vx >= CMD_VX_MIN && vx <= CMD_VX_MAX && freq >= GAIT_FREQ_MIN && freq <= GAIT_FREQ_MAX &&
           (float)BUTTON_VSTOP >= 5.5f && (float)BUTTON_VSTOP <= 7.0f)) {
-        puts("ERROR KEY invalid build settings");
-        return;
+        puts("ERROR stand-alone walk settings outside limits");
+        return false;
     }
-    if (!cmd_init()) return;
+    if (!cmd_init()) return false;
     usb_vstop = ctl.p.v_min_stop;
     ctl.p.v_min_stop = BUTTON_VSTOP;
     key_session = true;
+    return true;
 }
 
 static bool key_ready(const ctl_sensors *s) {
@@ -992,6 +1029,56 @@ static void apply_key_action(ctl_key_action action, const ctl_sensors *s) {
     }
 }
 
+#ifdef XBOX_BLE_RUNTIME
+static void apply_xbox_action(xbox_action action, const ctl_sensors *s, const xbox_sample *sample) {
+    const char *why = "";
+    const bool linked = sample->connected && sample->link_generation == xbox.generation;
+    const bool fresh = xbox_input_live(sample, to_ms_since_boot(get_absolute_time()));
+    switch (action) {
+    case XBOX_PREPARE:
+        if (xbox_owned && (!linked || !key_ready(s))) ctl.pending_init = false;
+        else if (xbox_owned) puts("XBOX PREPARE");
+        break;
+    case XBOX_COUNTDOWN:
+        if (linked && key_ready(s)) printf("XBOX COUNTDOWN %.1f\n", (float)BUTTON_COUNTDOWN_S);
+        else xbox.countdown = false;
+        break;
+    case XBOX_WALK:
+        if (!linked) { puts("XBOX LOST"); break; }
+        if (sample->pressed & (XBOX_B | XBOX_X)) break;
+        if (!xbox_input_neutral(&sample->input)) { puts("XBOX COUNTDOWN CANCELLED: center the stick"); break; }
+        if (key_ready(s) && ctl_cmd_walk(&ctl, 0.0f, (float)XBOX_WALK_FREQ, 0.0f, false, &why)) puts("XBOX WALK");
+        break;
+    case XBOX_CANCEL:
+        puts("XBOX COUNTDOWN CANCELLED: center the stick");
+        break;
+    case XBOX_STOP:
+        ctl_cmd_stop(&ctl);
+        puts("XBOX STOP");
+        break;
+    case XBOX_STAND:
+    case XBOX_LOST:
+    case XBOX_STALE:
+        xbox.countdown = false;
+        if (ctl.state == ST_WALK) ctl_cmd_stand(&ctl, &why);
+        if (action == XBOX_STALE) puts("XBOX DRIVE INPUT TIMEOUT: STAND");
+        else puts(action == XBOX_LOST ? "XBOX LOST" : "XBOX STAND");
+        break;
+    case XBOX_NONE:
+        if (!xbox_owned) break;
+        if (!linked) {
+            xbox.countdown = false;
+            if (ctl.state == ST_WALK) ctl_cmd_stand(&ctl, &why);
+        } else if (ctl.state == ST_WALK && !fresh && (xbox.moving || ctl.turning)) {
+            xbox.armed = false;
+            ctl_cmd_stand(&ctl, &why);
+            puts("XBOX DRIVE INPUT TIMEOUT: STAND");
+        } else if (fresh && !ctl.pending_stop && !ctl.pending_stand) xbox_steer(&xbox, &ctl, &sample->input, (float)XBOX_WALK_VX);
+        break;
+    }
+}
+#endif
+
 static void dispatch(char *line, const ctl_sensors *s) {
     char *argv[8];
     int argc = 0;
@@ -1003,7 +1090,30 @@ static void dispatch(char *line, const ctl_sensors *s) {
     if (!strcmp(c, "PING")) { printf("PONG %s\n", FW_VERSION); return; }
     if (!strcmp(c, "STATUS")) { print_status(s); return; }
     if (!strcmp(c, "TELEM") && argc == 2) { telemetry = atoi(argv[1]) != 0; printf("ACK TELEM %d\n", telemetry); return; }
-    if (!strcmp(c, "STAND")) { printf(ctl_cmd_stand(&ctl, &why) ? "ACK STAND\n" : "ERROR STAND %s\n", why); return; }
+    if (!strcmp(c, "STAND")) {
+#ifdef XBOX_BLE_RUNTIME
+        xbox.countdown = false;
+#endif
+        printf(ctl_cmd_stand(&ctl, &why) ? "ACK STAND\n" : "ERROR STAND %s\n", why);
+        return;
+    }
+#ifdef XBOX_BLE_RUNTIME
+    if (!strcmp(c, "BTPAIR") && argc == 1) {
+        const bool idle = ctl.state == ST_OFF && !torque_on && !ctl.pending_init && !ctl.pending_stop;
+        puts(idle && xbox_ble_request_pair() ? "XBOX PAIRING" : "ERROR XBOX pairing unavailable");
+        return;
+    }
+    if (xbox_owned && (!strcmp(c, "WALK") || !strcmp(c, "SET") || !strcmp(c, "HEAD") ||
+                       !strcmp(c, "TURN") || !strcmp(c, "PLAY"))) {
+        puts("ERROR Xbox owns motion (STOP first)");
+        return;
+    }
+    if (xbox_ble_snapshot(false).pairing && (!strcmp(c, "INIT") || !strcmp(c, "JOG") ||
+                                          !strcmp(c, "STEP") || !strcmp(c, "SWEEP"))) {
+        puts("ERROR XBOX pairing in progress");
+        return;
+    }
+#endif
     if ((!strcmp(c, "HEAD") || !strcmp(c, "TURN")) && argc == 2) { /* degrees, left positive: from the WALK start / from now */
         const float rad = strtof(argv[1], NULL) * 0.0174532925f;
         printf(ctl_cmd_heading(&ctl, rad, c[0] == 'T', s->heading, &why) ? "ACK %s\n" : "ERROR %s %s\n", c, why);
@@ -1116,6 +1226,9 @@ int main(void) {
         joints_align_turns(&jmap, counts, RANGE_TOL_RAD, &bad);
     }
     gyro_calibrate(2.0f);
+#ifdef XBOX_BLE_RUNTIME
+    xbox_ble_launch();
+#endif
 
     char line[96];
     unsigned used = 0;
@@ -1137,11 +1250,11 @@ int main(void) {
 
         const bool usb = stdio_usb_connected();
         if (usb && !connected) {
-            sleep_ms(50);
+            if (!torque_on) sleep_ms(50);
             printf("READY %s robot_v%d model=%s policy=%s calib_verified=%d imu=%d sync_read=%d aligned=%d\n", FW_VERSION,
                    ROBOT_VERSION, POLICY_NAME, policy_kind(), CALIB_VERIFIED, imu_ready, use_sync_read, jmap.aligned);
         }
-        if (!usb && connected) ctl_host_fault(&ctl, FAULT_HOST);
+        if (!usb && connected && !key_session) ctl_host_fault(&ctl, FAULT_HOST);
         connected = usb;
 
         for (int n = 0; n < 96; ++n) {
@@ -1154,9 +1267,27 @@ int main(void) {
         }
 
         const ctl_key_action key_action = read_key_action(t0);
-        if (key_action == KEY_PREPARE) key_prepare();
+        if (key_action == KEY_PREPARE) standalone_prepare((float)BUTTON_WALK_VX, (float)BUTTON_WALK_FREQ);
+#ifdef XBOX_BLE_RUNTIME
+        const xbox_sample pad = xbox_ble_snapshot(true);
+        const bool can_prepare = key_action == KEY_NONE && !torque_on && !key_session && !pad.pairing &&
+                                 !ctl.pending_init && !ctl.pending_stop;
+        xbox_action pad_action = xbox_control_step(&xbox, &pad, ctl.state, xbox_owned, can_prepare,
+                                                   to_ms_since_boot(get_absolute_time()), (uint32_t)(1000.0f * BUTTON_COUNTDOWN_S));
+        if (key_action != KEY_NONE || ctl.pending_stop || ctl.pending_stand) {
+            xbox.countdown = false;
+            pad_action = XBOX_NONE;
+        }
+        if (pad_action == XBOX_PREPARE) xbox_owned = standalone_prepare((float)XBOX_WALK_VX, (float)XBOX_WALK_FREQ);
+#endif
         sense(&s, dt);
         apply_key_action(key_action, &s);
+#ifdef XBOX_BLE_RUNTIME
+        if (key_action == KEY_NONE) {
+            const xbox_sample latest = xbox_ble_snapshot(false);
+            apply_xbox_action(pad_action, &s, &latest);
+        }
+#endif
         const ctl_state previous_state = ctl.state;
         const uint64_t t1 = time_us_64();
         ctl_step(&ctl, &s, dt, &o);
@@ -1170,6 +1301,10 @@ int main(void) {
         if (key_session && (ctl.state == ST_OFF || ctl.state == ST_FAULT)) {
             ctl.p.v_min_stop = usb_vstop;
             key_session = false;
+#ifdef XBOX_BLE_RUNTIME
+            xbox_owned = false;
+            xbox.countdown = false;
+#endif
         }
         if (time_us_64() > next + PERIOD_US) next = time_us_64(); /* do not try to catch up after a long command */
         if (usb && previous_state != ST_WALK && ctl.state == ST_WALK) {

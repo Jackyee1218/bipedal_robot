@@ -13,6 +13,7 @@
 #include "joints.h"
 #include "obs.h"
 #include "policy.h"
+#include "xbox_control.h"
 #define RUNLOG_LEN 5u
 #include "runlog.h"
 
@@ -472,6 +473,114 @@ static void test_user_keys(void) {
           "a fault prevents deferred WALK");
 }
 
+static void test_xbox(void) {
+    puts("[xbox] BLE report, start modes, heading and loss fail-safe");
+    const uint8_t button_report[] = {1, 0x36, 0x7e, 0xff, 0x85, 0x70, 0x7b, 1, 0x7d, 0, 0, 0, 0, 0, 1, 0, 0};
+    const uint8_t left_report[] = {1, 0, 0, 0x69, 0x8a, 0x70, 0x7b, 1, 0x7d, 0, 0, 0, 0, 0, 0, 0, 0};
+    xbox_input input;
+    CHECK(xbox_decode(button_report, sizeof(button_report), &input) && input.buttons == XBOX_A && xbox_input_neutral(&input),
+          "captured A report and centered stick");
+    CHECK(xbox_decode(left_report, sizeof(left_report), &input) && input.right == -1.0f && input.buttons == 0,
+          "captured left stick report");
+    CHECK(!xbox_decode(left_report, sizeof(left_report) - 1, &input), "unrecognized layouts are ignored");
+
+    xbox_start_key key = {0};
+    xbox_start_key_step(&key, true, 0);
+    CHECK(xbox_start_key_step(&key, true, 2500) == XBOX_KEY_NONE, "key held at boot does not pair");
+    xbox_start_key_step(&key, false, 2510);
+    CHECK(xbox_start_key_step(&key, false, 2560) == XBOX_KEY_NONE, "boot release does not prepare");
+    xbox_start_key_step(&key, true, 2600);
+    CHECK(xbox_start_key_step(&key, true, 2650) == XBOX_KEY_NONE, "press alone does not prepare");
+    xbox_start_key_step(&key, false, 2660);
+    CHECK(xbox_start_key_step(&key, false, 2700) == XBOX_KEY_SHORT, "short press prepares on release");
+    xbox_start_key_step(&key, true, 2750);
+    xbox_start_key_step(&key, true, 2800);
+    CHECK(xbox_start_key_step(&key, true, 4800) == XBOX_KEY_PAIR, "long press opens pairing");
+    xbox_start_key_step(&key, false, 4850);
+    CHECK(xbox_start_key_step(&key, false, 4900) == XBOX_KEY_NONE, "long press release does not prepare");
+
+    xbox_control remote = {0};
+    xbox_sample pad = {.connected = true, .have_report = true, .link_generation = 1, .pressed = XBOX_A};
+    CHECK(xbox_control_step(&remote, &pad, ST_OFF, false, true, 20, 3000) == XBOX_NONE, "no INIT with A held through connect");
+    pad.pressed = 0;
+    xbox_control_step(&remote, &pad, ST_OFF, false, true, 40, 3000);
+    CHECK(xbox_control_step(&remote, &pad, ST_OFF, false, true, 1200, 3000) == XBOX_NONE && remote.armed,
+          "a connected idle pad stays armed");
+    pad.report_ms = 1220;
+    pad.pressed = XBOX_A;
+    CHECK(xbox_control_step(&remote, &pad, ST_OFF, false, true, 1220, 3000) == XBOX_PREPARE,
+          "first A after a pause requests preparation");
+    pad.pressed = 0;
+    xbox_control_step(&remote, &pad, ST_INIT, true, false, 1300, 3000);
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 2800, 3000) == XBOX_NONE && remote.armed,
+          "reports can pause while INIT finishes");
+    pad.report_ms = 3000;
+    pad.pressed = XBOX_A;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 3020, 3000) == XBOX_COUNTDOWN, "second A counts down");
+    pad.input.buttons = XBOX_A;
+    pad.report_ms = 3200;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 3220, 3000) == XBOX_NONE && remote.countdown_ms == 3020,
+          "another A leaves the original countdown in place");
+    pad.pressed = 0;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 6019, 3000) == XBOX_NONE, "three seconds required");
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 6020, 3000) == XBOX_WALK,
+          "walk with a centered stick at the deadline even if reports paused or A was held");
+    pad.input.buttons = 0;
+    pad.report_ms = 6040;
+    pad.pressed = XBOX_B;
+    CHECK(xbox_control_step(&remote, &pad, ST_WALK, true, false, 6040, 3000) == XBOX_STAND, "B requests STAND");
+    pad.pressed = XBOX_A;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 6080, 3000) == XBOX_COUNTDOWN, "A can restart after B");
+    pad.pressed = XBOX_B;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 6100, 3000) == XBOX_STAND && !remote.countdown,
+          "B during countdown cancels WALK");
+    pad.pressed = XBOX_X | XBOX_A;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 6120, 3000) == XBOX_STOP, "X overrides A and releases torque");
+    pad.pressed = 0;
+
+    controller ctl;
+    ctl_sensors sensors;
+    ctl_output output;
+    const char *why = "";
+    ctl_init(&ctl);
+    ctl.p.heading_clip = 0.5f;
+    sensors_at(&sensors, DEFAULT_POS);
+    ctl.state = ST_STAND;
+    CHECK(ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0, false, &why), "start with zero forward speed");
+    ctl_step(&ctl, &sensors, CONTROL_DT_S, &output);
+    xbox_steer(&remote, &ctl, &input, CMD_VX_MAX);
+    CHECK(ctl.cmd_vx == 0.0f && ctl.target_heading == ctl.walk_heading0, "no steering during first second");
+    ctl.t_state = 1.0f;
+    xbox_steer(&remote, &ctl, &input, CMD_VX_MAX);
+    CHECK(ctl.cmd_vx == CMD_VX_MAX && fabsf(ctl.target_heading - 1.5707963f) < 1e-5f, "left stick requests left and forward");
+    xbox_steer(&remote, &ctl, &(xbox_input){0}, CMD_VX_MAX);
+    CHECK(ctl.cmd_vx == 0.0f, "released stick has no forward speed");
+    CHECK(xbox_control_step(&remote, &pad, ST_WALK, true, false, 6900, 3000) == XBOX_NONE && remote.armed,
+          "idle report gap with no direction command does not stop WALK");
+    pad.report_ms = 7000;
+    pad.input = input;
+    xbox_steer(&remote, &ctl, &pad.input, CMD_VX_MAX);
+    CHECK(xbox_control_step(&remote, &pad, ST_WALK, true, false, 7750, 3000) == XBOX_STALE,
+          "stale input stops directional motion");
+    CHECK(ctl_cmd_stand(&ctl, &why), "loss requests the usual standing ramp");
+    ctl_step(&ctl, &sensors, CONTROL_DT_S, &output);
+    CHECK(ctl.state == ST_STAND && output.torque, "loss preserves torque in STAND");
+
+    pad.report_ms = 7800;
+    pad.link_generation++;
+    pad.input = (xbox_input){0};
+    pad.pressed = XBOX_A;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 7800, 3000) == XBOX_LOST,
+          "a new link between polling ticks reports the loss and does not accept A");
+    pad.pressed = 0;
+    xbox_control_step(&remote, &pad, ST_STAND, true, false, 7820, 3000);
+    pad.pressed = XBOX_A;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 7840, 3000) == XBOX_COUNTDOWN, "restart requires new A");
+    pad.connected = false;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 7860, 3000) == XBOX_LOST && !remote.countdown,
+          "physical disconnect cancels countdown");
+}
+
 int main(int argc, char **argv) {
     if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--skip-golden-rollout"))) {
         printf("usage: test_host <export_dir> [--skip-golden-rollout]\n");
@@ -488,6 +597,7 @@ int main(int argc, char **argv) {
     test_heading();
     test_runlog();
     test_user_keys();
+    test_xbox();
     printf(failures ? "FAILED: %d check(s)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

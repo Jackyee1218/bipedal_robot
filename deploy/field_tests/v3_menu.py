@@ -25,7 +25,7 @@ MENU = """
  k  讀取 KEY1／KEY2（扭矩關閉）
  g  測試手把（不會動到機器人）
  m  切換模型（g2r → g2t2 會轉向 → g2c → v3r5）
- b  設定板上按鍵，編譯並選擇是否燒錄（g2r／g2t2／g2c）
+ b  設定板上按鍵和 Xbox 直連，編譯並選擇是否燒錄（g2r／g2t2／g2c）
  q  離開
 """
 
@@ -73,6 +73,22 @@ def build_model(model: str) -> str | None:
         if value is None:
             return None
         settings.append(f"-D{flag}={value:g}")
+    if model == "g2t2":
+        while True:
+            ble = input("Xbox 藍牙直連（Enter 啟用、n 關閉、q 取消） ").strip().lower()
+            if ble == "q":
+                return None
+            if ble in ("", "y", "n"):
+                break
+            print("請按 Enter、輸入 n 或 q。")
+        if ble != "n":
+            vx = ask_setting("Xbox 前進速度（m/s）", 0.05, profile["vx_range"])
+            if vx is None:
+                return None
+            freq = ask_setting("Xbox 步頻（Hz）", profile["freq"], profile["freq_range"])
+            if freq is None:
+                return None
+            settings.extend(["-DXBOX_BLE=ON", f"-DXBOX_WALK_VX={vx:g}", f"-DXBOX_WALK_FREQ={freq:g}"])
     while True:
         value = input("IMU（Enter 用外接 MPU6050，2 用板載 BMI270，q 取消） ").strip().lower()
         if value == "q":
@@ -169,10 +185,10 @@ def walk(model: str, build: str, place: str) -> None:
                 extra_args.append("--zero-heading-error")
                 break
             print("請按 Enter、輸入 0 或 q。")
-        print("先讓機身懸空進入站姿。雙腳踩穩後按 Enter，倒數 3 秒才開始走（倒數中按任意鍵取消）。")
+        print("先讓機身懸空進入站姿。雙腳踩穩後按 Enter，倒數 3 秒才開始走（按 Esc、x 或 q 可取消）。")
         print("走路中：空白鍵或 Enter＝回站姿（扭矩保持開）；Esc 或 x＝立刻關扭矩。回站姿後先托穩機身，再按任意鍵關閉扭矩。")
     else:
-        print("托穩機身，讓雙腳和尾巴保持懸空。按 Enter 後倒數 3 秒才開始走（倒數中按任意鍵取消）。")
+        print("托穩機身，讓雙腳和尾巴保持懸空。按 Enter 後倒數 3 秒才開始走（按 Esc、x 或 q 可取消）。")
         print("走路中：空白鍵或 Enter＝回站姿（扭矩保持開）；Esc 或 x＝立刻關扭矩。")
     profile = MODELS[model]
     print(f"走路指令為 {profile['vx']} m/s、{profile['freq']} Hz，低壓停機門檻為 {voltage_stop} V。")

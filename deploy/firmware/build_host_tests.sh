@@ -11,7 +11,7 @@ OUT="$ROOT/outputs/robot_v${CUSTOM_BIPED_VERSION:-2}/deploy/host_tests"
 mkdir -p "$OUT"
 echo "export: $EXPORT"
 SRC=("$HERE"/src/policy.c "$HERE"/src/obs.c "$HERE"/src/attitude.c "$HERE"/src/joints.c "$HERE"/src/feetech.c
-     "$HERE"/src/controller.c "$HERE"/test/test_host.c)
+     "$HERE"/src/controller.c "$HERE"/src/xbox_control.c "$HERE"/test/test_host.c)
 FLAGS=(-std=c11 -O2 -Wall -Wextra -Werror -I"$HERE/src" -I"$EXPORT" -DALLOW_UNVERIFIED_CALIB)
 case "$(uname -s)" in
   MINGW*|MSYS*) FLAGS+=(-D__USE_MINGW_ANSI_STDIO=1 -Wno-sign-compare) ;;

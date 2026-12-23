@@ -19,6 +19,7 @@ BUILD="$OUT/build"
 mkdir -p "$BUILD"
 export PATH="$ROOT/.venv_fw/Scripts:$TOOLS/bin:$PATH"
 export PICO_TOOLCHAIN_PATH="$TOOLS/bin"
+export CMAKE_POLICY_VERSION_MINIMUM=3.5 # also needed by the nested pioasm build with CMake 4
 win() { cygpath -m "$1"; }
 cmake -S "$(win "$HERE")" -B "$(win "$BUILD")" -G Ninja \
   -DPICO_SDK_PATH="$(win "$TOOLS/pico-sdk")" -DEXPORT_DIR="$(win "$EXPORT")" \
