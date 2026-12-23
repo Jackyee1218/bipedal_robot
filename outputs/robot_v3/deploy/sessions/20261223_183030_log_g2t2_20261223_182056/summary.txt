@@ -1,0 +1,6 @@
+LOG BEGIN n=880 joints=10 model=student_g2t2_20261222_230836 build=20261223_182056
+entries 880, 35.2 s, last state 4, fault 3
+walk time | lean (nose down +) | roll | heading | error to target | lowest voltage | temp
+  0-  5 s |  +0.62 deg |  +6.57 |    -0.2 |    +0.2 |   6.1 V | 34 C
+  5- 10 s |  +0.52 deg |  +7.14 |    +0.2 |    -0.2 |   6.2 V | 35 C
+ 10- 15 s |  +0.39 deg |  +6.71 |    +1.8 |   +11.1 |   6.1 V | 35 C
