@@ -31,6 +31,12 @@
 #define CLEARANCE_MAX 0.035f
 #endif
 
+/* Limit of the heading error the policy sees [rad]; exported only for models trained to turn (robot v3 g2t). 0 = no limit and
+   no heading commands: the model only holds the heading it started with. */
+#ifndef HEADING_ERROR_CLIP
+#define HEADING_ERROR_CLIP 0.0f
+#endif
+
 typedef enum { ST_OFF = 0, ST_INIT, ST_STAND, ST_WALK, ST_FAULT } ctl_state;
 
 typedef enum {
@@ -84,6 +90,9 @@ typedef struct {
     float range_tol_deg;         /* allowed excursion beyond the URDF joint limits */
     int sensor_fail_ticks;
     float cmd_vx_max, freq_min, freq_max;
+    float heading_clip;          /* HEADING_ERROR_CLIP */
+    uint32_t turn_ramp_ticks;    /* the limit grows from 0 to heading_clip over the first ticks of WALK: a large turn in the very first step made 36 % fall in simulation */
+    float turn_start_deg, turn_done_deg; /* march in place (speed 0) above turn_start until the error is below turn_done */
 } ctl_params;
 
 typedef struct {
@@ -100,6 +109,8 @@ typedef struct {
     float last_action[NUM_JOINTS];
     float cmd_vx, gait_freq, clearance;
     float phase, target_heading;
+    float walk_heading0;         /* heading at WALK entry, the zero of ctl_cmd_heading */
+    bool turning;                /* turning in place towards target_heading: the policy gets speed 0 */
     bool walk_zero_heading_error; /* option for the current WALK command */
     int track_bad, sensor_bad;
     obs_history hist;
@@ -115,6 +126,9 @@ void ctl_init(controller *c);
 bool ctl_cmd_init(controller *c, const char **why);
 bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, bool zero_heading_error, const char **why);
 bool ctl_cmd_set(controller *c, float vx, float freq, const char **why); /* change the command while walking */
+/* New direction while walking [rad, left positive]: from the WALK entry heading, or from the current one (relative). Large
+   changes are turned in place first, then the robot walks on at cmd_vx. Only for models with HEADING_ERROR_CLIP. */
+bool ctl_cmd_heading(controller *c, float angle, bool relative, float current_heading, const char **why);
 bool ctl_cmd_stand(controller *c, const char **why);
 void ctl_cmd_stop(controller *c);
 ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pending, bool pressed,

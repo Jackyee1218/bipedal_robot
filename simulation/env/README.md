@@ -103,6 +103,7 @@
   - `dr_gait_fast_train_v6`：訓練用。實測質量配置（尾端 22–34 g、底座重心 −16～0 mm，全身重心在踝前 4–20 mm），pitch 零點 ±3°，從預設站姿到直立蹲之間隨機起步。
   - `flat_fast_v4`：實測標稱配置，從直立蹲起步；`flat_fast_v4_default` 同條件但從預設站姿起步。
   - `slippery_fast_v4`：同 `flat_fast_v4`，摩擦 0.18–0.22。
+  - 轉向（2026-12-22，`decisions.md` #45）：`dr_turn_fast_train_v1`（訓練，＝`dr_gait_fast_train_v6`＋行進中改變目標方向、三成原地踏步）、`flat_turn_fast_v1`（＝`flat_fast_v4`）、`dr_turn_fast_v1`（＝`dr_fast_v5`），方向誤差輸入都限制在 ±0.5 rad。相關設定 `heading_error_clip`、`heading_step_prob`、`heading_step_range` 與獎勵 `heading_progress` 預設關閉，舊場景評估 IDENTICAL。
   - `dr_fast_v5`：中等隨機化評估，含新的質量配置、零點與起步。
 
   起步站姿的選定見 `outputs/robot_v3/control/sim2real/g2/start_pose/README.md`。

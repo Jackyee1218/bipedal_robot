@@ -193,6 +193,13 @@ def apply_v3_g2_profile(cfg: Sim2RealCfg) -> None:
     # pitch_excess -20 (as roll_excess): g2c's 6 deg costs ~0.07 rad x 20 = 1.4 per s (~-28 per 20 s episode vs track_vx ~28).
     t.reward_presets["g2r"] = {**t.reward_presets["g2b"], "pitch_excess": -20.0}
     t.env_presets["swing_g2r"] = {**t.env_presets["swing_g2b"], "pitch_free": 0.035}
+    # g2t (2026-12-22, decisions.md #45): g2r plus turning towards a commanded heading (dr_turn_fast_train_v1). heading_progress
+    # +10 per rad: 20 deg/s pays 3.5 per s, about the size of the speed + swing terms. Lean limit 2 -> 1 deg: g2r leans 2.2 deg at
+    # 0.10 m/s with the measured knee zero error and 3.1 / 4.3 deg at a 30 / 60 deg heading error (g2/long_walk).
+    t.reward_presets["g2t"] = {**t.reward_presets["g2r"], "heading_progress": 10.0, "pitch_excess": -30.0}
+    # g2t round 2: round 1 turned only 4 deg/s in place and 2.5 x faster to the left; exploration std was 0.03
+    t.reward_presets["g2t2"] = {**t.reward_presets["g2t"], "heading_progress": 30.0}
+    t.env_presets["swing_g2t"] = {**t.env_presets["swing_g2r"], "pitch_free": 0.0175}
 
 
 V3_G2_FLAT_FINAL = "outputs/robot_v3/control/flat_pipeline/g2/iter1_distill_20261216_093146/model.pt"

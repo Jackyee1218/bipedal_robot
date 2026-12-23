@@ -160,6 +160,7 @@ class BipedWalkEnv(DirectRLEnv):
         self._init_gait_variation()
         self._init_runtime_randomisation()
         self._episode_sums = {k: torch.zeros(n, device=dev) for k in self.cfg.rewards.to_dict()}
+        self._prev_heading = torch.zeros(n, device=dev)  # rewards.heading_progress
         self._compute_state()
 
     # ------------------------------------------------------------------ scene
@@ -318,13 +319,14 @@ class BipedWalkEnv(DirectRLEnv):
 
     def _get_observations(self) -> dict:
         self._compute_state()
+        clip = self.cfg.heading_error_clip
         obs = itf.build_observation(
             base_lin_vel=self.base_lin_vel,
             base_ang_vel=self.base_ang_vel,
             projected_gravity=self.projected_gravity,
             cmd_vx=self.cmd_vx,
             gait_freq=self.gait_freq,
-            heading_error=self.heading_error,
+            heading_error=self.heading_error if clip is None else self.heading_error.clamp(-clip, clip),
             joint_pos_rel=self.leg_pos - self.default_leg_pos,
             joint_vel=self.leg_vel,
             last_action=self.actions,
@@ -537,6 +539,11 @@ class BipedWalkEnv(DirectRLEnv):
         if w.pitch_excess != 0.0:  # robot v3 g2r: torso pitch beyond pitch_free (forward lean > 0)
             pitch = torch.asin(self.projected_gravity[:, 0].clamp(-1.0, 1.0)).abs()
             terms["pitch_excess"] = (pitch - c.pitch_free).clamp_min(0)
+        if w.heading_progress != 0.0:  # robot v3 g2t: angle turned towards the target of this step (before any resample)
+            target = self.heading_error + self.heading
+            before = itf.wrap_angle(target - self._prev_heading).abs()
+            terms["heading_progress"] = (before - self.heading_error.abs()) / self.step_dt
+            self._prev_heading[:] = self.heading
         if w.tail_motion != 0.0:  # robot v3 gait 2: tail swing amplitude (the last two action joints are the tail)
             tail = self.leg_pos[:, -2:] - self.default_leg_pos[:, -2:]
             terms["tail_motion"] = torch.square(tail[:, 0]) + torch.square(tail[:, 1] - c.tail_pitch_ref)
@@ -575,6 +582,12 @@ class BipedWalkEnv(DirectRLEnv):
         freq = torch.where(stand, torch.zeros_like(freq), freq)
         self.cmd_vx[env_ids] = cmd
         self.gait_freq[env_ids] = freq
+        if gv.heading_step_prob > 0.0:  # remote-control turns; at a reset _reset_idx sets the target afterwards
+            turn = torch.rand(k, device=dev) < gv.heading_step_prob
+            step = torch.empty(k, device=dev).uniform_(-gv.heading_step_range, gv.heading_step_range)
+            now = self.heading[env_ids]
+            new = torch.where(turn, itf.wrap_angle(now + step), self.target_heading[env_ids])
+            self.target_heading[env_ids] = torch.where(stand, now, new)
         if gv.clearance_range is not None:
             self.clearance_cmd[env_ids] = torch.empty(k, device=dev).uniform_(*gv.clearance_range)
         if gv.resample_interval_s is not None:
@@ -832,6 +845,7 @@ class BipedWalkEnv(DirectRLEnv):
             self.gait_freq[env_ids] = uniform(self.cfg.gait_freq_range)
         self.phase0[env_ids] = torch.rand(n, device=dev) if self.cfg.init_phase_random else 0.0
         yaw = uniform(self.cfg.init_yaw_range)
+        self._prev_heading[env_ids] = yaw
         self.target_heading[env_ids] = itf.wrap_angle(yaw + uniform(self.cfg.heading_offset_range))
         self.actions[env_ids] = 0.0
         self.prev_actions[env_ids] = 0.0

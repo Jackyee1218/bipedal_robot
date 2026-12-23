@@ -8,6 +8,8 @@
  *
  * USB commands (one per line):
  *   PING | STATUS | TELEM 0|1 | INIT | WALK <vx> <freq> [clearance] [ZERO_HEADING] | SET <vx> <freq> | STAND | STOP
+ *   LOG (torque off: the last run, recorded on board; deploy/host/pull_log.py)
+ *   HEAD <deg> | TURN <deg> (WALK only, models trained to turn: new direction from the WALK start / from now, left positive)
  *   BENCH (policy self-test + timing, OFF only) | BUSTEST <rounds> (read timing, OFF only) | IMUCAL (gyro bias, OFF / STAND)
  *   SCAN [max_id] (read-only bus scan of IDs 0..max_id, default 253, OFF only)
  *   ALIGN (redo the turn alignment, OFF only)
@@ -43,6 +45,7 @@
 #include "joints.h"
 #include "policy.h"
 #include "robot_config.h"
+#include "runlog.h"
 
 #ifdef MPU6050_CALIBRATION_HEADER
 #include MPU6050_CALIBRATION_HEADER
@@ -208,7 +211,11 @@ static bool precheck(void) {
 static bool imu_ready;
 
 #ifdef USE_MPU6050
+#ifdef IMU_FIFO
+static bool imu_init(void) { return mpu6050_init() && mpu6050_fifo_start(); }
+#else
 static bool imu_init(void) { return mpu6050_init(); }
+#endif
 static bool imu_read_sensor(float gyro[3], float acc[3]) { return mpu6050_read(gyro, acc); }
 #else
 static struct bmi2_dev imu;
@@ -277,14 +284,18 @@ static bool imu_read_sensor(float gyro[3], float acc[3]) {
 #endif
 
 /* body-frame gyro [rad/s] and accelerometer [g] */
-static bool imu_read(float gyro[3], float acc[3]) {
-    float gs[3], as[3];
-    if (!imu_ready || !imu_read_sensor(gs, as)) return false;
+static void imu_to_body(const float gs[3], const float as[3], float gyro[3], float acc[3]) {
     for (int i = 0; i < 3; ++i) {
         const float *row = ACTIVE_IMU_SENSOR_TO_BODY[i];
         gyro[i] = row[0] * gs[0] + row[1] * gs[1] + row[2] * gs[2];
         acc[i] = row[0] * as[0] + row[1] * as[1] + row[2] * as[2];
     }
+}
+
+static bool imu_read(float gyro[3], float acc[3]) {
+    float gs[3], as[3];
+    if (!imu_ready || !imu_read_sensor(gs, as)) return false;
+    imu_to_body(gs, as, gyro, acc);
     return true;
 }
 
@@ -297,6 +308,9 @@ static float prev_q[NUM_JOINTS];
 static float last_gyro[3], last_acc[3];
 static uint32_t loop_us, bus_us, ctl_us;
 static int overrun_count;
+#ifdef IMU_FIFO
+static uint32_t imu_us, imu_samples, imu_periods, imu_fifo_resets; /* STATUS: about 4 samples per period */
+#endif
 
 static void gyro_calibrate(float seconds) {
     float sum[3] = {0}, g[3], a[3];
@@ -310,15 +324,44 @@ static void gyro_calibrate(float seconds) {
     printf("IMUCAL samples=%d bias_rad_s=%.5f %.5f %.5f (robot must be still)\n", n, att.bias[0], att.bias[1], att.bias[2]);
 }
 
+/* one period of IMU data into the attitude filter; gyro / acc = the newest sample */
+static bool imu_update(float gyro[3], float acc[3], float dt) {
+#ifdef IMU_FIFO
+    static float waiting;
+    float gs[MPU6050_FIFO_MAX][3], as[MPU6050_FIFO_MAX][3];
+    const uint64_t t0 = time_us_64();
+    const int n = imu_ready ? mpu6050_read_fifo(gs, as) : -1;
+    imu_us = (uint32_t)(time_us_64() - t0);
+    if (n >= 0) {
+        imu_samples += (uint32_t)n;
+        ++imu_periods;
+        waiting += dt;
+        memcpy(gyro, last_gyro, 3 * sizeof(float));
+        memcpy(acc, last_acc, 3 * sizeof(float));
+        for (int k = 0; k < n; ++k) {
+            imu_to_body(gs[k], as[k], gyro, acc);
+            attitude_update(&att, gyro, acc, waiting / (float)n);
+        }
+        if (n > 0) waiting = 0.0f;
+        return true;
+    }
+    ++imu_fifo_resets;
+    waiting = 0.0f;
+    if (n == -1) return false;
+#endif
+    if (!imu_read(gyro, acc)) return false;
+    attitude_update(&att, gyro, acc, dt);
+    return true;
+}
+
 static void sense(ctl_sensors *s, float dt) {
     memset(s, 0, sizeof(*s));
     const uint64_t t0 = time_us_64();
     const bool bus_ok = read_feedback();
     bus_us = (uint32_t)(time_us_64() - t0);
     float gyro[3], acc[3];
-    const bool imu_ok = imu_read(gyro, acc);
+    const bool imu_ok = imu_update(gyro, acc, dt);
     if (imu_ok) {
-        attitude_update(&att, gyro, acc, dt);
         memcpy(last_gyro, gyro, sizeof(gyro));
         memcpy(last_acc, acc, sizeof(acc));
     }
@@ -375,6 +418,11 @@ static void print_status(const ctl_sensors *s) {
            ctl.p.freq_min, ctl.p.freq_max, CLEARANCE_MAX, FW_BUILD_ID, HAVE_PLAYBACK_FLAG);
     printf("IMU gravity=%.3f %.3f %.3f heading_deg=%.1f\n", s->gravity[0], s->gravity[1], s->gravity[2],
            s->heading * 57.2958f);
+#ifdef IMU_FIFO
+    printf("IMUFIFO samples_per_period=%.2f read_us=%lu resets=%lu\n",
+           imu_periods ? (double)imu_samples / imu_periods : 0.0, (unsigned long)imu_us, (unsigned long)imu_fifo_resets);
+    imu_samples = imu_periods = 0;
+#endif
 }
 
 static void telemetry_line(const ctl_sensors *s, const ctl_output *o) {
@@ -398,6 +446,50 @@ static void telemetry_line(const ctl_sensors *s, const ctl_output *o) {
         else fputs(" nan", stdout);
     }
     printf("\n");
+}
+
+static runlog rlog;
+
+/* every second control period while the torque is on, plus the period in which it is switched off (state / fault) */
+static void runlog_step(const ctl_sensors *s, const ctl_output *o) {
+    static bool was_on;
+    static uint32_t tick;
+    const bool on = o->torque;
+    if (on && !was_on) { runlog_clear(&rlog); tick = 0; }
+    if ((on && tick++ % 2u == 0u) || (!on && was_on)) {
+        runlog_entry *e = runlog_push(&rlog);
+        e->t_ms = (uint32_t)(time_us_64() / 1000u);
+        e->state = (uint8_t)ctl.state;
+        e->fault = (uint8_t)ctl.fault;
+        e->volt_raw = (uint8_t)fminf(s->v_min * 10.0f + 0.5f, 255.0f);
+        e->temp_c = (uint8_t)s->temp_max;
+        for (int i = 0; i < 3; ++i) { e->gravity[i] = runlog_i16(s->gravity[i], 1e4f); e->gyro[i] = runlog_i16(s->ang_vel[i], 1e3f); }
+        e->heading = runlog_i16(s->heading, 1e4f);
+        e->target_heading = runlog_i16(ctl.target_heading, 1e4f);
+        e->phase = runlog_i16(ctl.phase, 1e4f);
+        e->cmd_vx = runlog_i16(ctl.state == ST_WALK && !ctl.turning ? ctl.cmd_vx : 0.0f, 1e4f);
+        for (int j = 0; j < NUM_JOINTS; ++j) {
+            e->q[j] = runlog_i16(s->q[j], 1e4f);
+            e->target[j] = runlog_i16(ctl.last_target[j], 1e4f);
+        }
+    }
+    was_on = on;
+}
+
+/* LOG: integers in the units of runlog_entry; deploy/host/pull_log.py turns them into a csv */
+static void runlog_dump(void) {
+    printf("LOG BEGIN n=%lu joints=%d model=%s build=%s\n", (unsigned long)rlog.count, NUM_JOINTS, POLICY_NAME, FW_BUILD_ID);
+    for (uint32_t i = 0; i < rlog.count; ++i) {
+        const runlog_entry *e = runlog_get(&rlog, i);
+        printf("L %lu %u %u %u %u", (unsigned long)e->t_ms, e->state, e->fault, e->volt_raw, e->temp_c);
+        for (int k = 0; k < 3; ++k) printf(" %d", e->gravity[k]);
+        for (int k = 0; k < 3; ++k) printf(" %d", e->gyro[k]);
+        printf(" %d %d %d %d", e->heading, e->target_heading, e->phase, e->cmd_vx);
+        for (int j = 0; j < NUM_JOINTS; ++j) printf(" %d", e->q[j]);
+        for (int j = 0; j < NUM_JOINTS; ++j) printf(" %d", e->target[j]);
+        printf("\n");
+    }
+    puts("LOG END");
 }
 
 static void bench(void) {
@@ -912,6 +1004,11 @@ static void dispatch(char *line, const ctl_sensors *s) {
     if (!strcmp(c, "STATUS")) { print_status(s); return; }
     if (!strcmp(c, "TELEM") && argc == 2) { telemetry = atoi(argv[1]) != 0; printf("ACK TELEM %d\n", telemetry); return; }
     if (!strcmp(c, "STAND")) { printf(ctl_cmd_stand(&ctl, &why) ? "ACK STAND\n" : "ERROR STAND %s\n", why); return; }
+    if ((!strcmp(c, "HEAD") || !strcmp(c, "TURN")) && argc == 2) { /* degrees, left positive: from the WALK start / from now */
+        const float rad = strtof(argv[1], NULL) * 0.0174532925f;
+        printf(ctl_cmd_heading(&ctl, rad, c[0] == 'T', s->heading, &why) ? "ACK %s\n" : "ERROR %s %s\n", c, why);
+        return;
+    }
     if (!strcmp(c, "SET") && argc == 3) {
         printf(ctl_cmd_set(&ctl, strtof(argv[1], NULL), strtof(argv[2], NULL), &why) ? "ACK SET\n" : "ERROR SET %s\n", why);
         return;
@@ -945,6 +1042,7 @@ static void dispatch(char *line, const ctl_sensors *s) {
         return;
     }
     if (!strcmp(c, "BENCH")) { bench(); return; }
+    if (!strcmp(c, "LOG")) { if (torque_on) puts("ERROR LOG torque must be off"); else runlog_dump(); return; }
     if (!strcmp(c, "VSTOP") && argc == 2) { /* OFF only, RAM only (6.5 V again after reboot); for hanging tests */
         const float v = strtof(argv[1], NULL);
         if (!(v >= 5.5f && v <= 7.0f)) { puts("ERROR VSTOP 5.5..7.0 V"); return; }
@@ -1064,6 +1162,7 @@ int main(void) {
         ctl_step(&ctl, &s, dt, &o);
         ctl_us = (uint32_t)(time_us_64() - t1);
         apply(&o, &s);
+        runlog_step(&s, &o);
         loop_us = (uint32_t)(time_us_64() - t0);
         if (torque_on && loop_us > PERIOD_US) {
             if (++overrun_count >= OVERRUN_TICKS) ctl_host_fault(&ctl, FAULT_OVERRUN);

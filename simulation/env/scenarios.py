@@ -423,3 +423,15 @@ SCENARIOS.update({
     "dr_fast_v5": {**_FAST_CMD_V3, **_STAND_G2R, "init_pose_mix": (0.0, 1.0),
                    "dr": {**_MODERATE_DR_V3, **_REAL_MASS_DR_C, **_PITCH_ZERO, **_SLOW_SERVO, "target_rate_limit": _FW_RATE}},
 })
+
+# Gait 2 with turning "g2t" (2026-12-22, decisions.md #45; user: remote control, march in place to turn, then walk on). g2r never saw
+# a target-heading change: it turns <= 10 deg in 14 s (g2/turn_check) and leans forward more the larger the heading error
+# (g2/long_walk). Training: dr_gait_fast_train_v6 with new target headings up to +-90 deg mid-episode, 30 % marching in place;
+# the heading-error input is limited to +-0.5 rad (firmware does the same). The evaluation sets are v4 with the same limit.
+_TURN = {"heading_error_clip": 0.5}
+_GAIT_VAR_TURN = {**_GAIT_VAR_V2, "zero_speed_prob": 0.3, "heading_step_prob": 0.7, "heading_step_range": 1.57}
+SCENARIOS.update({
+    "dr_turn_fast_train_v1": {**SCENARIOS["dr_gait_fast_train_v6"], **_TURN, "gait_var": _GAIT_VAR_TURN},
+    "flat_turn_fast_v1": {**SCENARIOS["flat_fast_v4"], **_TURN},
+    "dr_turn_fast_v1": {**SCENARIOS["dr_fast_v5"], **_TURN},
+})

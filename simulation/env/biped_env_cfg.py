@@ -83,6 +83,10 @@ class RewardWeightsCfg:
     pitch_excess: float = 0.0
     """max(|torso pitch| - ``pitch_free``, 0) [rad] (robot v3 g2r, 2026-12-18: g2c leaned 5.6-7 deg forward in sim and fell
     forward on the robot). Only computed when weighted."""
+    heading_progress: float = 0.0
+    """Decrease of |heading error| to the current target per second [rad/s] (robot v3 g2t, 2026-12-22): the episode sum is the
+    angle turned towards the target, so it has a constant gradient at large errors, where ``track_heading`` is flat, and
+    swinging back and forth does not pay. Only computed when weighted."""
     tail_motion: float = 0.0
     """dyaw^2 + (dpitch - ``tail_pitch_ref``)^2 [rad^2], d = from the default pose (robot v3 gait 2: small tail swing; PPO round 2 grew it 11.9 -> 14.5 deg).
     Only computed when weighted."""
@@ -178,6 +182,11 @@ class GaitVariationCfg:
     """Probability that a sampled command is 0 m/s with the clock running (stepping in place)."""
     stand_prob: float = 0.0
     """Probability that a sampled command is "stand": 0 m/s and gait frequency 0 (clock frozen, both feet down)."""
+    heading_step_prob: float = 0.0
+    """Probability that a mid-episode command resample also sets a new target heading (robot v3 g2t, 2026-12-22: remote
+    control); 0 (default) = the target never changes. Standing robots get their current heading as the target."""
+    heading_step_range: float = 0.0
+    """New target heading = current heading + uniform in +-range [rad]."""
     clearance_range: tuple[float, float] | None = None
     """Commanded swing-foot apex height above the stance foot [m], sampled with each command (interface v2 only).
     Rewarded at touchdown by the ``clearance`` reward term."""
@@ -236,6 +245,11 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     """Gait cycle frequency [Hz] (one cycle = two steps); drives the gait clock observation."""
     heading_offset_range: tuple[float, float] = (0.0, 0.0)
     """Target heading minus initial heading [rad]. Zero = walk straight ahead."""
+
+    heading_error_clip: float | None = None
+    """Limit of the heading-error observation [rad] (robot v3 g2t, 2026-12-22): a large commanded turn looks like a steady
+    error of this size, so the policy never sees more than it was trained on (the firmware applies the same limit).
+    Rewards and metrics use the full error. None (default) = no limit."""
 
     # -- initial state randomisation --
     init_yaw_range: tuple[float, float] = (0.0, 0.0)

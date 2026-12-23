@@ -83,3 +83,4 @@ tools\isaacpy.cmd deploy\export\record_golden.py --headless --export <匯出資�
 - **12-18 g2r student 匯出**（`student_g2r_20261218_102212`，實測重心＋直立蹲起步＋前傾限制重新訓練，`docs/decisions.md` #44）：匯出 `outputs/robot_v3/deploy/export_student_g2r_20261218_102212_20261218_112629`，指令範圍同 g2c（0.05–0.10 m/s、1.5–2.0 Hz）。int8 與 fp32 動作差最大 0.016（0.23°）。int8 模擬閉迴路（實測重心，100 個 episode）：從預設站姿起步 52%／0% 跌倒，從直立蹲起步 55%／0%。
   - **laptop 上機前要做**：在 `deploy/field_tests/hanging_test.py` 的 `MODELS` 加 `g2r`（設定同 `g2c`、`export` 換成上面的資料夾），並讓 `v3_menu.py` 能切換到 g2r、編譯它的韌體。
   - 現在的韌體站的是預設站姿，g2r 訓練時也練過從預設站姿起步，可以直接測。韌體改站直立蹲的規格見 `control/sim2real/log_robot_v3.md` 12-18（之後再做）。
+- **12-23 g2t2 student 匯出**（`student_g2t2_20261222_230836`，會轉向，`docs/decisions.md` #45）：`outputs/robot_v3/deploy/export_student_g2t2_20261222_230836_20261223_001428`。`robot_config.h` 多了 `HEADING_ERROR_CLIP 0.5`（從 student 的 `config.yaml` 讀出；舊模型沒有這行，韌體就拒絕轉向指令）。int8 與 fp32 動作差最大 0.013（0.19°），int8 模擬閉迴路 75%／0% 跌倒，轉向到位率與原模型相同。

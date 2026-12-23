@@ -13,6 +13,8 @@
 #include "joints.h"
 #include "obs.h"
 #include "policy.h"
+#define RUNLOG_LEN 5u
+#include "runlog.h"
 
 static int failures;
 #define CHECK(cond, ...)                                  \
@@ -249,6 +251,7 @@ static void test_controller(void) {
     printf("[controller] state machine\n");
     controller c;
     ctl_init(&c);
+    c.p.heading_clip = 0.0f; /* plain heading correction; the limit and turning are in test_heading */
     const char *why = "";
     ctl_output out;
     ctl_sensors s;
@@ -375,6 +378,61 @@ static void test_controller(void) {
     CHECK(c.state == ST_WALK && fabsf(c.obs[8] - 0.25f) < 1e-6f, "ordinary WALK restores heading correction");
 }
 
+static void test_runlog(void) {
+    printf("[runlog] ring order and scaling\n");
+    static runlog l;
+    runlog_clear(&l);
+    for (uint32_t t = 1; t <= 3; ++t) runlog_push(&l)->t_ms = t;
+    CHECK(l.count == 3 && runlog_get(&l, 0)->t_ms == 1 && runlog_get(&l, 2)->t_ms == 3, "partly filled");
+    for (uint32_t t = 4; t <= 12; ++t) runlog_push(&l)->t_ms = t;
+    CHECK(l.count == 5 && runlog_get(&l, 0)->t_ms == 8 && runlog_get(&l, 4)->t_ms == 12, "wrapped: oldest first");
+    CHECK(runlog_i16(-0.12345f, 1e4f) == -1234 || runlog_i16(-0.12345f, 1e4f) == -1235, "scale");
+    CHECK(runlog_i16(50.0f, 1e4f) == 32767 && runlog_i16(NAN, 1e4f) == -32767, "limits");
+}
+
+static void test_heading(void) {
+    printf("[controller] heading commands\n");
+    controller c;
+    ctl_sensors s;
+    ctl_output o;
+    const char *why = "";
+    const int vx = 6, he = 8; /* obs frame: ang_vel 3, gravity 3, cmd_vx, gait_freq, heading_error */
+    ctl_init(&c);
+    c.p.heading_clip = 0.5f;
+    c.p.turn_ramp_ticks = 0;
+    c.p.track_ticks = 1000; /* the joints stand still here, whatever the model asks for */
+    sensors_at(&s, DEFAULT_POS);
+    CHECK(!ctl_cmd_heading(&c, 1.0f, false, 0.0f, &why), "heading refused outside WALK");
+    c.state = ST_STAND;
+    s.heading = 3.0f; /* close to the +-pi wrap */
+    CHECK(ctl_cmd_walk(&c, CMD_VX_MAX, GAIT_FREQ_MIN, 0.0f, false, &why), "walk");
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.state == ST_WALK && fabsf(c.obs[he]) < 1e-6f && fabsf(c.obs[vx] - CMD_VX_MAX) < 1e-6f, "straight walk");
+    CHECK(ctl_cmd_heading(&c, 1.5707963f, false, s.heading, &why), "HEAD 90");
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.turning && c.obs[vx] == 0.0f && fabsf(c.obs[he] - 0.5f) < 1e-6f, "turn left in place with the limited error");
+    s.heading = wrap_angle(3.0f + 1.5707963f - 0.26f); /* 15 deg left to turn: still in place (hysteresis) */
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.turning && c.obs[vx] == 0.0f && fabsf(c.obs[he] - 0.26f) < 1e-4f, "hysteresis");
+    s.heading = wrap_angle(3.0f + 1.5707963f - 0.10f);
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(!c.turning && fabsf(c.obs[vx] - CMD_VX_MAX) < 1e-6f, "walk on");
+    CHECK(ctl_cmd_heading(&c, -0.7f, true, s.heading, &why), "TURN -40");
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.turning && fabsf(c.obs[he] + 0.5f) < 1e-6f, "turn right");
+    CHECK(!ctl_cmd_heading(&c, 4.0f, false, 0.0f, &why), "angle range");
+    c.p.turn_ramp_ticks = 50; /* first second of WALK: the error grows in slowly */
+    c.ticks_in_state = 10;
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.turning && fabsf(c.obs[he] + 0.1f) < 0.011f, "turn limited right after the start");
+    c.p.heading_clip = 0.0f; /* models without turning (g2r and older): refused, observation as before */
+    CHECK(!ctl_cmd_heading(&c, 1.0f, false, 0.0f, &why), "refused for models that cannot turn");
+    c.turning = false;
+    s.heading = wrap_angle(c.target_heading - 0.9f);
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(fabsf(c.obs[he] - 0.9f) < 1e-4f && fabsf(c.obs[vx] - CMD_VX_MAX) < 1e-6f, "unchanged without the limit");
+}
+
 static void test_user_keys(void) {
     puts("[controller] user key sequence and debounce");
     const uint64_t delay = 3000000;
@@ -427,6 +485,8 @@ int main(int argc, char **argv) {
     if (argc == 2) test_golden_rollout(argv[1]);
     else puts("[obs] golden rollout skipped (export has no rollout data)");
     test_controller();
+    test_heading();
+    test_runlog();
     test_user_keys();
     printf(failures ? "FAILED: %d check(s)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;

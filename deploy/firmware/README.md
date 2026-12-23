@@ -57,6 +57,29 @@ PC 端用 [`deploy/host/robot_cli.py`](../host/README.md) 送指令並記錄遙�
 
 可在 `WALK <vx> <freq> [clearance]` 行尾加上 `ZERO_HEADING`。該次 `WALK` 的策略航向誤差輸入固定為 0，實測航向、角速度與目標航向照常計算。下次 `WALK` 的航向修正預設開啟。進入 `WALK` 時，`WALK_HEADING` 行會記錄起步目標航向 `target_rad` 及 `zero_error=0|1`，不改變 `T` 行的欄位順序。
 
+### 轉向指令（2026-12-22，尚未上實機）
+
+只有訓練過轉向的模型（匯出檔有 `HEADING_ERROR_CLIP`）才會真的轉；g2r 沒有這個定義，行為和以前相同。
+
+| 指令 | 作用 |
+|---|---|
+| `HEAD <度>` | 目標方向＝這次 `WALK` 起步時的方向再加上指定角度，左轉為正 |
+| `TURN <度>` | 目標方向＝目前方向再加上指定角度，左轉為正 |
+
+方向誤差超過 20°（`turn_start_deg`）時速度指令改為 0，原地踏步轉向；誤差小於 10°（`turn_done_deg`）後恢復原來的速度。送進模型的方向誤差限制在 ±0.5 rad，和訓練相同；進入 `WALK` 的第一秒，這個上限從 0 慢慢放寬（`turn_ramp_ticks`），因為模擬中第一步就大轉會跌倒。
+
+會轉向的模型是 g2t2，韌體 `outputs/robot_v3/deploy/firmware_build/20261223_001831`。用 `v3_test.cmd` 走路時可按 A／D 轉 30°、S 原地踏步、W 前進。
+
+### 走路紀錄（2026-12-22，尚未上實機）
+
+不接 USB 走路時，韌體把資料記在 RAM：25 Hz、最多 2500 筆＝最後 100 秒（`src/runlog.h`，170 KB）。內容有前傾、側傾、方向與誤差、關節角、電壓、溫度。只在扭矩開啟時記錄，停止或故障後保留到下一次 `INIT`；**關電源就消失**，所以走完要先接 USB，再執行 [`deploy/host/pull_log.py`](../host/README.md)。指令是 `LOG`，只在扭矩關閉時可用。
+
+### IMU 以 200 Hz 取樣（`-DIMU_FIFO=ON`，預設關閉，2026-12-22，尚未上實機）
+
+原本每 20 ms 只讀一筆 MPU6050，走路時的角速度變化比這個快，積分會少算。模擬 120 秒的結果：方向漂移 33° → 11°，前傾低估 0.7° → 0.05°（`outputs/robot_v3/control/sim2real/g2/long_walk/`）。開啟後改讀感測器 FIFO 中的全部樣本，I²C 由 100 kHz 提高到 400 kHz。
+
+第一次使用先在扭矩關閉時看 `STATUS` 的 `IMUFIFO` 行：`samples_per_period` 約 4、`read_us` 約 1500、`resets` 不增加，才可以開扭矩。
+
 ## 建置
 
 ```bash

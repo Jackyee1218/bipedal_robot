@@ -138,6 +138,8 @@ def main() -> None:
         f"#define GAIT_FREQ_MIN {fq_rng[0]:.4f}f",
         f"#define GAIT_FREQ_MAX {fq_rng[1]:.4f}f",
         f"#define CLEARANCE_MAX {clr_rng[1]:.4f}f /* 0 = default clearance */",
+        *([f"#define HEADING_ERROR_CLIP {float(clip):.4f}f /* trained to turn: limit of the heading-error input [rad] */"]
+          if (clip := tcfg["env"].get("heading_error_clip")) else []),
         "static const char *const JOINT_NAMES[NUM_JOINTS] = " + arr(names, lambda s: f'"{s}"') + ";",
         "static const uint8_t SERVO_ID[NUM_JOINTS] = " + arr(ids, str) + ";",
         "static const int8_t SERVO_SIGN[NUM_JOINTS] = " + arr([int(by_joint[n]["sign"]) for n in names], str) + ";",

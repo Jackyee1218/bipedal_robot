@@ -42,6 +42,7 @@ import serial
 from serial.tools import list_ports
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "host"))
+from gamepad import Gamepad  # noqa: E402  (same folder)
 from robot_cli import HEADER as T_HEADER  # noqa: E402  (firmware "T" telemetry columns, deploy/host)
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,6 +64,9 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
     # g2r (2026-12-18, decisions.md #44): g2 retrained on the measured CoM, crouch / default-stance start, pitch limit
     "g2r": {"robot": 3, "vx": 0.05, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0),
             "export": "export_student_g2r_20261218_102212_20261218_112629"},
+    # g2t2 (2026-12-22, decisions.md #45): g2r trained further to turn in place; "turns" enables the steering keys
+    "g2t2": {"robot": 3, "vx": 0.10, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0), "turns": True,
+             "export": "export_student_g2t2_20261222_230836_20261223_001428"},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run
@@ -314,6 +318,24 @@ def countdown(b: Board, w, seconds: int = 3) -> bool:
 
 
 MAX_CONTINUOUS_S = 300.0  # --seconds 0: walk until a key, at most this long (battery)
+TURN_KEY_DEG = 30.0  # one press of a / d moves the target heading by this much
+TURN_KEY_GAP_S = 0.25  # ignore the key repeat of a held key
+
+
+def steer(b: Board, key: str, a, state: dict) -> bool:
+    """Steering keys of a model that can turn: a / d = target heading left / right, s = march in place, w = walk on."""
+    if not MODELS[a.model].get("turns") or key not in ("a", "d", "s", "w"):
+        return False
+    if key in ("a", "d"):
+        if time.time() - state["t"] >= TURN_KEY_GAP_S:
+            state["head"] = (state["head"] + (TURN_KEY_DEG if key == "a" else -TURN_KEY_DEG) + 180.0) % 360.0 - 180.0
+            b.send(f"HEAD {state['head']:.0f}")
+        state["t"] = time.time()
+    else:
+        b.send(f"SET {a.vx if key == 'w' else 0} {a.freq}")
+    return True
+
+
 TORQUE_OFF_KEYS = ("\x1b", "x")  # during a walk: Esc / x = STOP at once (torque off); any other key = STAND (torque on)
 
 
@@ -340,6 +362,9 @@ def stage_run(port: str, a) -> Path:
         ans = input(q)
         if ans.strip().lower() != "yes":
             sys.exit("[run] cancelled")
+    pad = Gamepad(a.vx, a.freq) if a.gamepad else None
+    if pad and pad.index is None:
+        sys.exit("[run] FAIL no gamepad found: pair it with this computer first, then test it with gamepad.py")
     out = DEPLOY_OUT / "sessions" / datetime.now().strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=False)
     log = (out / "console.log").open("w", encoding="utf-8", buffering=1)
@@ -382,7 +407,7 @@ def stage_run(port: str, a) -> Path:
                 raise RuntimeError("cancelled before WALK")
             if not countdown(b, w):
                 raise RuntimeError("cancelled during the countdown")
-            walk_cmd = f"WALK {a.vx} {a.freq}"
+            walk_cmd = f"WALK {0 if pad else a.vx} {a.freq}"  # gamepad: march in place until the stick is pushed
             if a.clearance:
                 walk_cmd += f" {a.clearance}"
             if a.zero_heading_error:
@@ -392,9 +417,23 @@ def stage_run(port: str, a) -> Path:
             faulted = False
             key_stop = False
             torque_off = False
+            steering = {"head": 0.0, "t": 0.0}
+            if MODELS[a.model].get("turns"):
+                if pad:
+                    print("[run] gamepad: left stick = direction and walk, released = march in place, any pad button = STAND")
+                else:
+                    print("[run] steering: a / d = 30 deg left / right, s = march in place, w = walk on; any other key stops")
             for line in b.lines(MAX_CONTINUOUS_S if a.seconds == 0 else a.seconds):
                 k = key_pressed()
-                if k:
+                if pad and time.time() - t_walk > 1.0:  # the first second is the start of the gait
+                    cmds, stop = pad.poll(time.time())
+                    for c in cmds:
+                        b.send(c)
+                    if stop:
+                        print(f"\n[run] {stop}: back to STAND")
+                        key_stop = True
+                        break
+                if k and (pad or not steer(b, k.lower(), a, steering)):
                     key_stop = True
                     if k.lower() in TORQUE_OFF_KEYS:
                         b.send("STOP")  # torque off now; the finally block sends STOP again
@@ -535,6 +574,7 @@ def main() -> None:
     # v2slow at 0.05 m/s, 1.0 Hz: soles touch in 18% of walking frames with 0, 0% with 0.035 (deploy/viewer/README.md).
     ap.add_argument("--clearance", type=float, default=0.0, help="walk: swing apex command 0-0.035 m (default 0: not sent)")
     ap.add_argument("--vstop", type=float, help="voltage stop 5.5-7.0 V (firmware default 6.5 V)")
+    ap.add_argument("--gamepad", action="store_true", help="walk: steer with a gamepad connected to this computer (gamepad.py)")
     ap.add_argument("--zero-heading-error", action="store_true", help="feed zero heading error to the policy for this WALK")
     ap.add_argument("--session", type=Path, help="report: session folder (default newest)")
     ap.add_argument("--yes", action="store_true", help="skip the 'robot is hanging' question")
@@ -555,6 +595,8 @@ def main() -> None:
         ap.error("--place floor needs --mode walk")
     if a.zero_heading_error and a.mode != "walk":
         ap.error("--zero-heading-error needs --mode walk")
+    if a.gamepad and (a.mode != "walk" or not profile.get("turns") or a.zero_heading_error):
+        ap.error("--gamepad needs --mode walk, a model that can turn (g2t2) and normal heading correction")
     if a.tethered_floor and a.place != "floor":
         ap.error("--tethered-floor needs --place floor")
     if not 0.05 <= a.rate <= 1.0 or not (1 <= a.seconds <= 30 or a.seconds == 0) or (a.vstop is not None and not 5.5 <= a.vstop <= 7.0):

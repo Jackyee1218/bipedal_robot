@@ -38,6 +38,10 @@ void ctl_default_params(ctl_params *p) {
     p->cmd_vx_max = CMD_VX_MAX;  /* training range of the exported model (robot_config.h) */
     p->freq_min = GAIT_FREQ_MIN;
     p->freq_max = GAIT_FREQ_MAX;
+    p->heading_clip = HEADING_ERROR_CLIP;
+    p->turn_ramp_ticks = 50;
+    p->turn_start_deg = 20.0f;
+    p->turn_done_deg = 10.0f;
 }
 
 void ctl_init(controller *c) {
@@ -92,6 +96,15 @@ bool ctl_cmd_set(controller *c, float vx, float freq, const char **why) {
     if (!check_cmd(c, vx, freq, why)) return false;
     c->cmd_vx = vx;
     c->gait_freq = freq;
+    return true;
+}
+
+bool ctl_cmd_heading(controller *c, float angle, bool relative, float current_heading, const char **why) {
+    if (!(c->p.heading_clip > 0.0f)) { *why = "this model was not trained to turn"; return false; }
+    if (c->state != ST_WALK) { *why = "heading commands only while walking"; return false; }
+    if (c->walk_zero_heading_error) { *why = "WALK runs with ZERO_HEADING"; return false; }
+    if (!(fabsf(angle) <= 180.0f * DEG + 1e-3f)) { *why = "angle outside -180..180 deg"; return false; }
+    c->target_heading = wrap_angle((relative ? current_heading : c->walk_heading0) + angle);
     return true;
 }
 
@@ -184,9 +197,16 @@ static void build_obs(controller *c, const ctl_sensors *s, bool walking) {
     obs_input in;
     memcpy(in.ang_vel, s->ang_vel, sizeof(in.ang_vel));
     memcpy(in.gravity, s->gravity, sizeof(in.gravity));
-    in.cmd_vx = walking ? c->cmd_vx : 0.0f;
+    float heading_error = walking && !c->walk_zero_heading_error ? wrap_angle(c->target_heading - s->heading) : 0.0f;
+    if (c->p.heading_clip > 0.0f) {
+        const float limit = (c->turning ? c->p.turn_done_deg : c->p.turn_start_deg) * DEG;
+        c->turning = walking && fabsf(heading_error) > limit;
+        const float clip = c->p.heading_clip * (c->ticks_in_state < c->p.turn_ramp_ticks ? (float)c->ticks_in_state / (float)c->p.turn_ramp_ticks : 1.0f);
+        heading_error = fminf(fmaxf(heading_error, -clip), clip);
+    }
+    in.cmd_vx = walking && !c->turning ? c->cmd_vx : 0.0f;
     in.gait_freq = walking ? c->gait_freq : 0.0f;
-    in.heading_error = walking && !c->walk_zero_heading_error ? wrap_angle(c->target_heading - s->heading) : 0.0f;
+    in.heading_error = heading_error;
     for (int j = 0; j < NUM_JOINTS; ++j) {
         in.joint_pos_rel[j] = s->q[j] - DEFAULT_POS[j];
         in.joint_vel[j] = s->qd[j];
@@ -253,7 +273,8 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
         c->gait_freq = c->pend_freq;
         c->clearance = c->pend_clr;
         c->phase = 0.0f;
-        c->target_heading = s->heading;
+        c->target_heading = c->walk_heading0 = s->heading;
+        c->turning = false;
         memset(c->last_action, 0, sizeof(c->last_action));
         enter(c, ST_WALK);
     }

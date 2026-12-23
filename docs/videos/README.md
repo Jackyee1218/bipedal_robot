@@ -66,3 +66,14 @@
 | [`control/issue_narrow_stance_v0.045_f1.0.mp4`](robot_v3/control/issue_narrow_stance_v0.045_f1.0.mp4) | 訓練問題：兩腳間距太窄（9.5 mm）→ 加腳距目標 16 mm |
 | [`control/issue_lateral_drift_v0.045_f1.0.mp4`](robot_v3/control/issue_lateral_drift_v0.045_f1.0.mp4) | 訓練問題：PPO 側漂 → 3 秒低通側向速度懲罰 |
 | [`control/issue_shuffle_v0.045_f1.0.mp4`](robot_v3/control/issue_shuffle_v0.045_f1.0.mp4) | 訓練問題：側向速度濾波 1 秒罰掉正常擺動，PPO 改成拖腳 → 改 3 秒 |
+
+## robot v3 轉向模型 g2t2（2026-12-23）
+
+| 影片 | 內容 |
+|---|---|
+| [`control/g2t2_remote_square_20261223.mp4`](robot_v3/control/g2t2_remote_square_20261223.mp4) | g2t2 模擬搖桿走方形（膝蓋零點偏 3.5°）：先原地轉 90° 再前進，路徑閉合 |
+| [`control/g2t2_remote_slalom_20261222.mp4`](robot_v3/control/g2t2_remote_slalom_20261222.mp4) | g2t2 模擬搖桿左右換向 ±45°（原速） |
+| [`control/g2t2_vs_g2r_turn_in_place_20261222.mp4`](robot_v3/control/g2t2_vs_g2r_turn_in_place_20261222.mp4) | 原地轉向比較：g2r 完全不轉，g2t2 90° 約 2.4 秒 |
+| [`control/g2t2_vs_g2r_turn_right_20261222.mp4`](robot_v3/control/g2t2_vs_g2r_turn_right_20261222.mp4) | 走到一半往右轉 90°：g2r 不轉，g2t2 轉完再走 |
+| [`control/issue_g2r_lean_grows_with_heading_error_20261223.mp4`](robot_v3/control/issue_g2r_lean_grows_with_heading_error_20261223.mp4) | 問題：方向誤差隨時間變大時 g2r 前傾到約 3°，g2t2 約 0.3°（膝蓋零點偏 3.5°，兩邊方向誤差輸入都限制在 0.5 rad） |
+| [`control/issue_g2t2_fall_turning_in_first_step_20261223.mp4`](robot_v3/control/issue_g2t2_fall_turning_in_first_step_20261223.mp4) | 問題：起步第一步就邊走邊大轉 90° 會跌倒（64 台中 36%）；韌體改成先原地轉，且第一秒放寬方向誤差 |

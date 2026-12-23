@@ -33,6 +33,7 @@ parser.add_argument("--num_envs", type=int, default=None)
 parser.add_argument("--init", type=str, default=None, help="Teacher checkpoint to resume from (55 inputs).")
 parser.add_argument("--env_preset", default=None, help="Key of TeacherCfg.env_presets (robot v3: tight_vx).")
 parser.add_argument("--std", type=float, default=None, help="Exploration std after loading (default: override_std).")
+parser.add_argument("--mirror_coeff", type=float, default=None, help="Mirror loss weight (default: mirror_loss_coeff).")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -123,6 +124,8 @@ def main():
         t.scenario = args_cli.scenario
     if args_cli.symmetry:
         t.symmetry = True
+    if args_cli.mirror_coeff is not None:
+        t.mirror_loss_coeff = args_cli.mirror_coeff
     total = args_cli.max_iterations or t.max_iterations
     env = make_env(pipe, t.scenario, args_cli.num_envs or t.num_envs, pipe.collect.episode_s, t.seed, record=False,
                    obs_version=2, push_interval_s=t.push_interval_s, push_speed=t.push_speed)

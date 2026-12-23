@@ -7,12 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from gamepad import find_pad
 from hanging_test import MODELS, model_build
 
 ROOT = Path(__file__).resolve().parents[2]
 HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
-MODEL_CHOICES = ("g2r", "g2c", "v3r5")
+MODEL_CHOICES = ("g2r", "g2t2", "g2c", "v3r5")
 DEFAULT_SECONDS = 1
 
 MENU = """
@@ -22,8 +23,9 @@ MENU = """
  2  懸空走路
  3  地上走路
  k  讀取 KEY1／KEY2（扭矩關閉）
- m  切換模型（g2r → g2c → v3r5）
- b  設定板上按鍵，編譯並選擇是否燒錄（g2r／g2c）
+ g  測試手把（不會動到機器人）
+ m  切換模型（g2r → g2t2 會轉向 → g2c → v3r5）
+ b  設定板上按鍵，編譯並選擇是否燒錄（g2r／g2t2／g2c）
  q  離開
 """
 
@@ -174,6 +176,14 @@ def walk(model: str, build: str, place: str) -> None:
         print("走路中：空白鍵或 Enter＝回站姿（扭矩保持開）；Esc 或 x＝立刻關扭矩。")
     profile = MODELS[model]
     print(f"走路指令為 {profile['vx']} m/s、{profile['freq']} Hz，低壓停機門檻為 {voltage_stop} V。")
+    if profile.get("turns") and "--zero-heading-error" not in extra_args and find_pad() is not None:
+        if input("找到手把。要用手把操控嗎？(y/n) ").strip().lower() == "y":
+            extra_args.append("--gamepad")
+    if "--gamepad" in extra_args:
+        print("手把：左搖桿推哪邊就往哪邊走（以起步方向為前），放開＝原地踏步，按手把任一顆按鍵＝回站姿。")
+        print("電腦鍵盤：Esc 或 x＝立刻關扭矩，其他鍵＝回站姿。")
+    elif profile.get("turns"):
+        print("這個模型會轉向：走路中 A／D＝左轉／右轉 30°，S＝原地踏步，W＝繼續前進，其他鍵才是停止。")
     print("走路前會檢查板子與韌體。若版本不同，先回選單用第 1 項處理。")
     run(model, build, "run", "--mode", "walk", "--place", place, "--seconds", seconds, *extra_args)
 
@@ -184,7 +194,7 @@ def main() -> None:
         build = "20261215_211651" if model == "v3r5" else model_build(model)
         print(MENU.format(model=model, build=build or "待編譯"))
         try:
-            choice = input("請選擇 1、2、3、k、m、b 或 q。 ").strip().lower()
+            choice = input("請選擇 1、2、3、k、g、m、b 或 q。 ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return
         try:
@@ -196,6 +206,8 @@ def main() -> None:
                 built = build_model(model)
                 if built:
                     check(model, built)
+            elif choice == "g":
+                subprocess.run([sys.executable, str(ROOT / "deploy/field_tests/gamepad.py")], cwd=ROOT, env=ENV)
             elif choice == "k":
                 run(model, build or "", "keys", "--seconds", "20")
             elif choice in ("1", "2", "3") and build is None:
@@ -205,7 +217,7 @@ def main() -> None:
             elif choice in ("2", "3"):
                 walk(model, build, "hang" if choice == "2" else "floor")
             else:
-                print("請輸入 1、2、3、k、m、b 或 q。")
+                print("請輸入 1、2、3、k、g、m、b 或 q。")
         except subprocess.CalledProcessError as error:
             print(f"編譯或主機測試失敗（結束碼 {error.returncode}）。")
         except EOFError:

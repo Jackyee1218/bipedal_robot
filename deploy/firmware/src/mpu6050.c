@@ -14,8 +14,12 @@ enum {
     MPU_CONFIG = 0x1a,
     MPU_GYRO_CONFIG = 0x1b,
     MPU_ACCEL_CONFIG = 0x1c,
+    MPU_FIFO_EN = 0x23,
     MPU_ACCEL_XOUT_H = 0x3b,
+    MPU_USER_CTRL = 0x6a,
     MPU_PWR_MGMT_1 = 0x6b,
+    MPU_FIFO_COUNT_H = 0x72,
+    MPU_FIFO_R_W = 0x74,
     MPU_WHO_AM_I = 0x75,
     MPU_DEVICE_ID = 0x68,
 };
@@ -66,4 +70,30 @@ bool mpu6050_read(float gyro[3], float acc[3]) {
         gyro[axis] = signed_word(&data[8 + 2 * axis]) * (0.0174532925f / 65.5f);
     }
     return true;
+}
+
+static bool fifo_reset(void) {
+    return write_register(MPU_USER_CTRL, 0x00) && write_register(MPU_USER_CTRL, 0x04) && write_register(MPU_USER_CTRL, 0x40);
+}
+
+bool mpu6050_fifo_start(void) {
+    i2c_set_baudrate(i2c0, 400000);
+    return write_register(MPU_FIFO_EN, 0x78) && fifo_reset(); /* gyro x, y, z + acceleration at the sample rate (200 Hz) */
+}
+
+int mpu6050_read_fifo(float gyro[MPU6050_FIFO_MAX][3], float acc[MPU6050_FIFO_MAX][3]) {
+    enum { SAMPLE = 12 }; /* acceleration, then gyro */
+    uint8_t count[2], data[MPU6050_FIFO_MAX * SAMPLE];
+    if (!read_registers(address, MPU_FIFO_COUNT_H, count, sizeof(count))) return -1;
+    const int n = (count[0] * 256 + count[1]) / SAMPLE; /* a sample being written now is left for the next call */
+    if (n > MPU6050_FIFO_MAX) return fifo_reset() ? -2 : -1;
+    if (n == 0) return 0;
+    if (!read_registers(address, MPU_FIFO_R_W, data, (size_t)(n * SAMPLE))) { fifo_reset(); return -1; }
+    for (int k = 0; k < n; ++k) {
+        for (int axis = 0; axis < 3; ++axis) {
+            acc[k][axis] = signed_word(&data[SAMPLE * k + 2 * axis]) / 8192.0f;
+            gyro[k][axis] = signed_word(&data[SAMPLE * k + 6 + 2 * axis]) * (0.0174532925f / 65.5f);
+        }
+    }
+    return n;
 }

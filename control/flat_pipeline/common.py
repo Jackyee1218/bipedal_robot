@@ -46,6 +46,7 @@ def env_summary(env_cfg) -> dict:
         "episode_length_s": env_cfg.episode_length_s,
         "cmd_vx_range": list(env_cfg.cmd_vx_range),
         "gait_freq_range": list(env_cfg.gait_freq_range),
+        "heading_error_clip": env_cfg.heading_error_clip,
         "init_joint_noise": env_cfg.init_joint_noise,
         "push_interval_s": list(env_cfg.push_interval_s) if env_cfg.push_interval_s else None,
         "push_speed": env_cfg.push_speed,
