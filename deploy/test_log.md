@@ -2,6 +2,10 @@
 
 實機測試的結果依日期記錄，新紀錄加在最上面。伺服供電的現況與歷史見 [`power_supply.md`](power_supply.md)。從 `README.md` 拆出（2026-11-18）。發現的問題同步記到 [`docs/backlog.md`](../docs/backlog.md)，進度記到 [`docs/progress.md`](../docs/progress.md)。
 
+## 2026-12-23：g2t4 `20261223_201616` 實機轉向遙測
+
+- 從板上 RAM 取出 [g2t4 轉向測試](../outputs/robot_v3/deploy/sessions/20261223_202128_log_g2t4_turn/README.md) 保留的最後約 100 秒，共 2500 筆。`WALK` 有 1154 筆，累計約 46.15 秒。最低伺服電壓 6.3 V，保留的資料皆無故障，最後一筆為 `OFF`。Xbox 與板鍵前進速度均設為 0.10 m/s、1.5 Hz，外接 MPU6050，板上操控門檻 5.5 V。
+
 ## 2026-12-23：g2t2 `20261223_182056` 走路後觸發低壓
 
 - 板上 RAM 匯出 [`20261223_183030_log_g2t2_20261223_182056`](../outputs/robot_v3/deploy/sessions/20261223_183030_log_g2t2_20261223_182056/README.md)，完整 880 筆。已記錄 Xbox 速度指令 0.08 m/s、步頻 1.5 Hz、外接 MPU6050 與板上模式 5.5 V 保護。到達 `WALK` 後約 11.14 秒，故障幀為 5.4 V，確認扭矩關閉。故障鎖定已清除以讀取 RAM，清除前的 `STATUS` 一併保留。
