@@ -13,7 +13,7 @@ from hanging_test import MODELS, model_build
 ROOT = Path(__file__).resolve().parents[2]
 HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
-MODEL_CHOICES = ("g2r", "g2t2", "g2c", "v3r5")
+MODEL_CHOICES = ("g2r", "g2t4", "g2t2", "g2c", "v3r5")
 DEFAULT_SECONDS = 1
 
 MENU = """
@@ -24,8 +24,8 @@ MENU = """
  3  地上走路
  k  讀取 KEY1／KEY2（扭矩關閉）
  g  測試手把（不會動到機器人）
- m  切換模型（g2r → g2t2 會轉向 → g2c → v3r5）
- b  設定板上按鍵和 Xbox 直連，編譯並選擇是否燒錄（g2r／g2t2／g2c）
+ m  切換模型（g2r → g2t4 會轉向 → g2t2 舊版轉向 → g2c → v3r5）
+ b  設定板上按鍵和 Xbox 直連，編譯並選擇是否燒錄（g2r／g2t4／g2t2／g2c）
  q  離開
 """
 
@@ -73,7 +73,7 @@ def build_model(model: str) -> str | None:
         if value is None:
             return None
         settings.append(f"-D{flag}={value:g}")
-    if model == "g2t2":
+    if profile.get("turns"):
         while True:
             ble = input("Xbox 藍牙直連（Enter 啟用、n 關閉、q 取消） ").strip().lower()
             if ble == "q":

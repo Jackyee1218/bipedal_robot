@@ -84,3 +84,4 @@ tools\isaacpy.cmd deploy\export\record_golden.py --headless --export <匯出資�
   - **laptop 上機前要做**：在 `deploy/field_tests/hanging_test.py` 的 `MODELS` 加 `g2r`（設定同 `g2c`、`export` 換成上面的資料夾），並讓 `v3_menu.py` 能切換到 g2r、編譯它的韌體。
   - 現在的韌體站的是預設站姿，g2r 訓練時也練過從預設站姿起步，可以直接測。韌體改站直立蹲的規格見 `control/sim2real/log_robot_v3.md` 12-18（之後再做）。
 - **12-23 g2t2 student 匯出**（`student_g2t2_20261222_230836`，會轉向，`docs/decisions.md` #45）：`outputs/robot_v3/deploy/export_student_g2t2_20261222_230836_20261223_001428`。`robot_config.h` 多了 `HEADING_ERROR_CLIP 0.5`（從 student 的 `config.yaml` 讀出；舊模型沒有這行，韌體就拒絕轉向指令）。int8 與 fp32 動作差最大 0.013（0.19°），int8 模擬閉迴路 75%／0% 跌倒，轉向到位率與原模型相同。
+- **12-23 g2t4 student 匯出**（`student_g2t4_20261223_193514`，變向較省力）：`outputs/robot_v3/deploy/export_student_g2t4_20261223_193514_20261223_195628`。int8 與 fp32 動作差最大 0.0145（0.21°），韌體主機測試全過。

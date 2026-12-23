@@ -200,6 +200,14 @@ def apply_v3_g2_profile(cfg: Sim2RealCfg) -> None:
     # g2t round 2: round 1 turned only 4 deg/s in place and 2.5 x faster to the left; exploration std was 0.03
     t.reward_presets["g2t2"] = {**t.reward_presets["g2t"], "heading_progress": 30.0}
     t.env_presets["swing_g2t"] = {**t.env_presets["swing_g2r"], "pitch_free": 0.0175}
+    # g2t3 (2026-12-23): g2t2 tripped the 5.5 V stop in its first turn on the robot (yaw rate 137 deg/s, 7.1 -> 5.4 V). Turn progress
+    # pays only up to 1 rad/s, faster yaw and a high summed torque cost.
+    t.reward_presets["g2t3"] = {**t.reward_presets["g2t2"], "yaw_rate_excess": -15.0, "effort_peak": -40.0}
+    t.env_presets["swing_g2t3"] = {**t.env_presets["swing_g2t"], "heading_progress_cap": 1.0}
+    # g2t4 (2026-12-23): g2t3 halved the turning load but also the walking speed (0.45 x the command, g2t2 0.85). The two costs now
+    # count only while turning (heading error > 8.6 deg) with slightly higher limits, and tracking the speed pays twice as much.
+    t.reward_presets["g2t4"] = {**t.reward_presets["g2t3"], "track_vx": 3.0}
+    t.env_presets["swing_g2t4"] = {**t.env_presets["swing_g2t3"], "turn_cost_min_error": 0.15, "yaw_rate_free": 1.1, "effort_peak_free": 1.4}
 
 
 V3_G2_FLAT_FINAL = "outputs/robot_v3/control/flat_pipeline/g2/iter1_distill_20261216_093146/model.pt"

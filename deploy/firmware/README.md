@@ -49,7 +49,7 @@
 
 ### Xbox 藍牙直連（g2t2）
 
-用 `v3_test.cmd` 選 g2t2，按 `b` 編譯並啟用 Xbox 直連，或建置時加 `-DXBOX_BLE=ON`。工具鏈需要 Pico SDK 2.1.1 配套的 `cyw43-driver`、`btstack`。預設前進 0.05 m/s、1.5 Hz，沿用板上操控的 3 秒倒數及 5.5 V 停機門檻。RM2 與 BLE 在 core 1 執行，core 0 保留原本的 50 Hz 行走控制和保護。
+用 `v3_test.cmd` 選 g2t2，按 `b` 編譯並啟用 Xbox 直連，或建置時加 `-DXBOX_BLE=ON`。工具鏈需要 Pico SDK 2.1.1 配套的 `cyw43-driver`、`btstack`。desktop 已於 2026-12-23 下載到 `tools/fw_toolchain/pico-sdk/lib/`（`btstack` 501e6d2b、`cyw43-driver` c1075d4b，不進 git）。預設前進 0.05 m/s、1.5 Hz，沿用板上操控的 3 秒倒數及 5.5 V 停機門檻。RM2 與 BLE 在 core 1 執行，core 0 保留原本的 50 Hz 行走控制和保護。
 
 | 操作 | 動作 |
 |---|---|

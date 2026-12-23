@@ -543,7 +543,13 @@ class BipedWalkEnv(DirectRLEnv):
             target = self.heading_error + self.heading
             before = itf.wrap_angle(target - self._prev_heading).abs()
             terms["heading_progress"] = (before - self.heading_error.abs()) / self.step_dt
+            if c.heading_progress_cap is not None:
+                terms["heading_progress"] = terms["heading_progress"].clamp_max(c.heading_progress_cap)
             self._prev_heading[:] = self.heading
+        if w.yaw_rate_excess != 0.0:  # robot v3 g2t3
+            terms["yaw_rate_excess"] = (self.robot.data.root_ang_vel_b.torch[:, 2].abs() - c.yaw_rate_free).clamp_min(0) * (self.heading_error.abs() >= c.turn_cost_min_error)
+        if w.effort_peak != 0.0:  # robot v3 g2t3: all joints share one battery
+            terms["effort_peak"] = (self.robot.data.applied_torque.torch.abs().sum(-1) - c.effort_peak_free).clamp_min(0) * (self.heading_error.abs() >= c.turn_cost_min_error)
         if w.tail_motion != 0.0:  # robot v3 gait 2: tail swing amplitude (the last two action joints are the tail)
             tail = self.leg_pos[:, -2:] - self.default_leg_pos[:, -2:]
             terms["tail_motion"] = torch.square(tail[:, 0]) + torch.square(tail[:, 1] - c.tail_pitch_ref)
