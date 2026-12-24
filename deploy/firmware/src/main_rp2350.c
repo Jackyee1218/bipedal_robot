@@ -429,9 +429,10 @@ static void print_status(const ctl_sensors *s) {
            s->heading * 57.2958f);
 #ifdef XBOX_BLE_RUNTIME
     const xbox_sample pad = xbox_ble_snapshot(false);
-    printf("XBOX ready=%d pairing=%d connected=%d input=%d owner=%d vx=%.3f freq=%.2f armed=%d countdown=%d\n",
+    printf("XBOX ready=%d pairing=%d connected=%d input=%d owner=%d vx=%.3f freq=%.2f armed=%d countdown=%d link_ms=%u\n",
            pad.radio_ready, pad.pairing, pad.connected, xbox_input_live(&pad, to_ms_since_boot(get_absolute_time())),
-           xbox_owned, (float)XBOX_WALK_VX, (float)XBOX_WALK_FREQ, xbox.armed, xbox.countdown);
+           xbox_owned, (float)XBOX_WALK_VX, (float)XBOX_WALK_FREQ, xbox.armed, xbox.countdown,
+           (unsigned)pad.link_timeout_ms);
 #endif
 #ifdef IMU_FIFO
     printf("IMUFIFO samples_per_period=%.2f read_us=%lu resets=%lu\n",
@@ -482,7 +483,7 @@ static void runlog_step(const ctl_sensors *s, const ctl_output *o) {
         e->heading = runlog_i16(s->heading, 1e4f);
         e->target_heading = runlog_i16(ctl.target_heading, 1e4f);
         e->phase = runlog_i16(ctl.phase, 1e4f);
-        e->cmd_vx = runlog_i16(ctl.state == ST_WALK && !ctl.turning ? ctl.cmd_vx : 0.0f, 1e4f);
+        e->cmd_vx = runlog_i16(ctl.state == ST_WALK ? ctl.vx_now : 0.0f, 1e4f);
         for (int j = 0; j < NUM_JOINTS; ++j) {
             e->q[j] = runlog_i16(s->q[j], 1e4f);
             e->target[j] = runlog_i16(ctl.last_target[j], 1e4f);
@@ -1073,7 +1074,9 @@ static void apply_xbox_action(xbox_action action, const ctl_sensors *s, const xb
             xbox.armed = false;
             ctl_cmd_stand(&ctl, &why);
             puts("XBOX DRIVE INPUT TIMEOUT: STAND");
-        } else if (fresh && !ctl.pending_stop && !ctl.pending_stand) xbox_steer(&xbox, &ctl, &sample->input, (float)XBOX_WALK_VX);
+        } else if (!ctl.pending_stop && !ctl.pending_stand) { /* not fresh: the stick was released, so the robot may stop stepping */
+            xbox_steer(&xbox, &ctl, &sample->input, s->heading, (float)XBOX_WALK_VX);
+        }
         break;
     }
 }

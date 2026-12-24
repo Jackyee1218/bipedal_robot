@@ -70,6 +70,9 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
     # g2t4 (2026-12-23): g2t2 trained further for gentler turns after it tripped the 5.5 V stop in its first turn on the robot
     "g2t4": {"robot": 3, "vx": 0.10, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0), "turns": True,
              "export": "export_student_g2t4_20261223_193514_20261223_195628"},
+    # g2t8 (2026-12-24): g2t4 trained further with random stick input; needs the soft start of the firmware (backlog.md #44)
+    "g2t8": {"robot": 3, "vx": 0.10, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0), "turns": True,
+             "export": "export_student_g2t8_20261224_011915_20261224_015401"},
 }
 CURRENT_MA_PER_RAW = 6.5  # not verified for HD-1910
 V_WARN = 7.0              # idle bus voltage below this: warn before the run
@@ -603,7 +606,7 @@ def main() -> None:
     if a.zero_heading_error and a.mode != "walk":
         ap.error("--zero-heading-error needs --mode walk")
     if a.gamepad and (a.mode != "walk" or not profile.get("turns") or a.zero_heading_error):
-        ap.error("--gamepad needs --mode walk, a model that can turn (g2t2) and normal heading correction")
+        ap.error("--gamepad needs --mode walk, a model that can turn (g2t2, g2t4, g2t8) and normal heading correction")
     if a.tethered_floor and a.place != "floor":
         ap.error("--tethered-floor needs --place floor")
     if not 0.05 <= a.rate <= 1.0 or not (1 <= a.seconds <= 30 or a.seconds == 0) or (a.vstop is not None and not 5.5 <= a.vstop <= 7.0):

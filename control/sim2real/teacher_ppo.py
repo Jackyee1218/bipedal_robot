@@ -29,6 +29,7 @@ parser.add_argument("--scenario", default=None, help="Training scenario (default
 parser.add_argument("--reward_preset", default=None, help="Key of TeacherCfg.reward_presets (round 5: obs_lateral).")
 parser.add_argument("--symmetry", action="store_true", help="Left-right mirror augmentation + mirror loss.")
 parser.add_argument("--max_iterations", type=int, default=None)
+parser.add_argument("--save_interval", type=int, default=None)
 parser.add_argument("--num_envs", type=int, default=None)
 parser.add_argument("--init", type=str, default=None, help="Teacher checkpoint to resume from (55 inputs).")
 parser.add_argument("--env_preset", default=None, help="Key of TeacherCfg.env_presets (robot v3: tight_vx).")
@@ -62,7 +63,7 @@ from flat_pipeline.policy import actor_mean, freeze_normalizer, load_actor, make
 def runner_cfg(t, a, max_iterations: int) -> RslRlOnPolicyRunnerCfg:
     return RslRlOnPolicyRunnerCfg(
         seed=t.seed, device="cuda:0", num_steps_per_env=t.num_steps_per_env, max_iterations=max_iterations,
-        save_interval=t.save_interval, experiment_name="exp2_sim2real_teacher", empirical_normalization=False,
+        save_interval=args_cli.save_interval or t.save_interval, experiment_name="exp2_sim2real_teacher", empirical_normalization=False,
         obs_groups={"actor": ["policy"], "critic": ["critic"]}, clip_actions=None,
         actor=RslRlMLPModelCfg(hidden_dims=list(a.hidden_dims), activation=a.activation, obs_normalization=a.obs_normalization,
                                distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=t.init_std)),

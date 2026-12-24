@@ -208,6 +208,20 @@ def apply_v3_g2_profile(cfg: Sim2RealCfg) -> None:
     # count only while turning (heading error > 8.6 deg) with slightly higher limits, and tracking the speed pays twice as much.
     t.reward_presets["g2t4"] = {**t.reward_presets["g2t3"], "track_vx": 3.0}
     t.env_presets["swing_g2t4"] = {**t.env_presets["swing_g2t3"], "turn_cost_min_error": 0.15, "yaw_rate_free": 1.1, "effort_peak_free": 1.4}
+    # g2t5 (2026-12-23, scenario dr_stick_fast_train_v1): narrower speed reward, because 2 cm/s too slow at 0.10 m/s or 2 cm/s of drift
+    # while stepping in place still earned 78 % of track_vx at sigma 0.04 (53 % at 0.025)
+    t.env_presets["swing_g2t5"] = {**t.env_presets["swing_g2t4"], "sigma_vx": 0.025}
+    # g2t6 (2026-12-23, from teacher_g2t5 model_499): g2t5 turned with 22 % less current but drifted 2.9 cm/s while stepping in place
+    # (g2t4 2.0). Averaged speed error -60: 3 cm/s costs 1.8 per s, more than half of track_vx; stuck turn: 0.4 rad costs 1.2 per s.
+    t.reward_presets["g2t6"] = {**t.reward_presets["g2t4"], "vx_avg_error": -60.0, "heading_error_abs": -3.0}
+    # g2t7 (2026-12-24, reward g2t6, again from teacher_g2t5 model_499): g2t6 cured the drift (0.8 cm/s) but reached only 86 % of the 90 deg
+    # turns, all failures above friction 0.6: the fixed torque limit. Limit now 1.4 N m up to friction 0.5, 1.96 at 1.2.
+    t.env_presets["swing_g2t7"] = {**t.env_presets["swing_g2t4"], "effort_peak_friction_gain": 0.8}
+    # g2t8 (2026-12-24, from teacher_g2t7 model_200): g2t7 fixed drift, speed and turning effort but walked with +-10 deg of torso roll
+    # (g2t4 +-4.5) and fell in 1-4 % of the randomised tap / restart tests: the speed terms outweighed roll_excess -20. Now -80;
+    # torque limit while turning up to 2.24 N m at friction 1.2, because 3 % of the turns still stopped short.
+    t.reward_presets["g2t8"] = {**t.reward_presets["g2t6"], "roll_excess": -80.0}
+    t.env_presets["swing_g2t8"] = {**t.env_presets["swing_g2t7"], "effort_peak_friction_gain": 1.2}
 
 
 V3_G2_FLAT_FINAL = "outputs/robot_v3/control/flat_pipeline/g2/iter1_distill_20261216_093146/model.pt"

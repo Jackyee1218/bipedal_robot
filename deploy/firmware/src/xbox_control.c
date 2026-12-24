@@ -18,7 +18,9 @@ bool xbox_decode(const uint8_t *report, size_t length, xbox_input *input) {
 }
 
 bool xbox_input_live(const xbox_sample *sample, uint32_t now_ms) {
-    return sample->connected && sample->have_report && now_ms - sample->report_ms < XBOX_INPUT_TIMEOUT_MS;
+    if (!sample->connected || !sample->have_report) return false;
+    const bool link_watched = sample->link_timeout_ms > 0 && sample->link_timeout_ms <= XBOX_LINK_TRUST_MS;
+    return link_watched || now_ms - sample->report_ms < XBOX_INPUT_TIMEOUT_MS;
 }
 
 bool xbox_input_neutral(const xbox_input *input) {
@@ -101,17 +103,43 @@ xbox_action xbox_control_step(xbox_control *control, const xbox_sample *sample, 
     return XBOX_NONE;
 }
 
-void xbox_steer(xbox_control *control, controller *ctl, const xbox_input *input, float vx) {
-    if (ctl->state != ST_WALK || ctl->t_state < 1.0f) return;
-    const float dead_zone = control->moving ? 0.40f : 0.50f;
-    const bool moving = input->right * input->right + input->forward * input->forward > dead_zone * dead_zone;
-    const char *why = "";
-    if (moving) {
-        const float heading = atan2f(-input->right, input->forward);
-        const float offset = remainderf(ctl->walk_heading0 + heading - ctl->target_heading, 360.0f * DEG);
-        if (fabsf(offset) > 10.5f * DEG)
-            ctl_cmd_heading(ctl, roundf(heading / (15.0f * DEG)) * (15.0f * DEG), false, 0.0f, &why);
+void xbox_steer(xbox_control *control, controller *ctl, const xbox_input *input, float heading, float vx) {
+    if (ctl->state != ST_WALK || ctl->t_state < 1.0f) {
+        control->holding = true;
+        control->back_side = control->idle_s = 0.0f;
+        return;
     }
-    if (moving != control->moving) ctl_cmd_set(ctl, moving ? vx : 0.0f, ctl->gait_freq, &why);
-    control->moving = moving;
+    const char *why = "";
+    const float dead = 0.30f, side = fabsf(input->right), soft = ctl_soft(ctl);
+    const bool walk = input->forward > dead;
+    const bool back = control->back_side != 0.0f ? input->forward < -0.20f && -input->forward > 0.6f * side
+                                                 : input->forward < -dead && -input->forward > side;
+    control->moving = walk || back || side > dead;
+    if (back) {
+        const float pi = 180.0f * DEG, ahead = 28.6f * DEG; /* ahead: the trained limit of the heading error */
+        if (control->back_side == 0.0f) { /* the direction is fixed when the stick is pulled; the side it leans to picks the turn */
+            control->back_side = input->right > 0.1f ? -1.0f : 1.0f;
+            control->back_target = heading + pi;
+        }
+        const float left = remainderf(control->back_target - heading, 2.0f * pi);
+        const bool far = fabsf(left) > 0.5f * pi || left * control->back_side > ahead;
+        ctl_cmd_heading(ctl, far ? control->back_side * ahead * soft : left, true, heading, &why);
+        ctl_cmd_set(ctl, far && soft < 1.0f ? 0.0f : vx, ctl->gait_freq, &why); /* the controller keeps speed 0 until the turn is done */
+        control->holding = false;
+    } else {
+        control->back_side = 0.0f;
+        if (side > dead) { /* the target stays a fixed angle ahead of the robot */
+            const float k = fminf((side - dead) / (1.0f - dead), 1.0f);
+            /* walking: below the 20 deg at which the controller stops to turn; otherwise above it, up to the trained limit */
+            const float angle = (walk ? 5.0f + 13.0f * k : 22.0f + 6.6f * k) * DEG * soft;
+            ctl_cmd_heading(ctl, input->right > 0.0f ? -angle : angle, true, heading, &why);
+            control->holding = false;
+        } else if (!control->holding) {
+            ctl_cmd_heading(ctl, 0.0f, true, heading, &why);
+            control->holding = true;
+        }
+        ctl_cmd_set(ctl, walk ? vx : 0.0f, ctl->gait_freq, &why); /* the controller applies the soft start */
+    }
+    control->idle_s = control->moving || ctl->turning ? 0.0f : control->idle_s + CONTROL_DT_S;
+    ctl_walk_still(ctl, control->idle_s >= 1.0f);
 }

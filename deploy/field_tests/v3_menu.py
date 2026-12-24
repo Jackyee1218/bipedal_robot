@@ -13,7 +13,7 @@ from hanging_test import MODELS, model_build
 ROOT = Path(__file__).resolve().parents[2]
 HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
-MODEL_CHOICES = ("g2r", "g2t4", "g2t2", "g2c", "v3r5")
+MODEL_CHOICES = ("g2r", "g2t8", "g2t4", "g2t2", "g2c", "v3r5")
 DEFAULT_SECONDS = 1
 
 MENU = """
@@ -24,8 +24,10 @@ MENU = """
  3  地上走路
  k  讀取 KEY1／KEY2（扭矩關閉）
  g  測試手把（不會動到機器人）
- m  切換模型（g2r → g2t4 會轉向 → g2t2 舊版轉向 → g2c → v3r5）
- b  設定板上按鍵和 Xbox 直連，編譯並選擇是否燒錄（g2r／g2t4／g2t2／g2c）
+ i  IMU 水平校正（不會開關扭矩）
+ p  練習 IMU 校正（不用接機器人）
+ m  切換模型（g2r → g2t8 會轉向 → g2t4 → g2t2 舊版轉向 → g2c → v3r5）
+ b  設定板上按鍵和 Xbox 直連，編譯並選擇是否燒錄（g2r／g2t8／g2t4／g2t2／g2c）
  q  離開
 """
 
@@ -204,13 +206,28 @@ def walk(model: str, build: str, place: str) -> None:
     run(model, build, "run", "--mode", "walk", "--place", place, "--seconds", seconds, *extra_args)
 
 
+def level_imu(model: str, practice: bool = False) -> None:
+    """IMU level calibration; the board uses the new values only after a build and a flash."""
+    script = str(ROOT / "deploy/calibration/imu_level.py")
+    result = subprocess.run([sys.executable, "-u", script, *(["--practice"] if practice else [])], cwd=ROOT, env=ENV)
+    if practice or result.returncode != 0:
+        return
+    print("新校正要重新編譯並燒錄才會生效。燒錄前先托穩機身並關扭矩（手把 X）。")
+    if input(f"現在編譯 {model} 嗎？(y/n) ").strip().lower() == "y":
+        built = build_model(model)
+        if built:
+            check(model, built)
+    else:
+        print("之後按 m 選模型、按 b 編譯並燒錄即可。")
+
+
 def main() -> None:
     model = MODEL_CHOICES[0]
     while True:
         build = "20261215_211651" if model == "v3r5" else model_build(model)
         print(MENU.format(model=model, build=build or "待編譯"))
         try:
-            choice = input("請選擇 1、2、3、k、g、m、b 或 q。 ").strip().lower()
+            choice = input("請選擇 1、2、3、k、g、i、p、m、b 或 q。 ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             return
         try:
@@ -224,6 +241,8 @@ def main() -> None:
                     check(model, built)
             elif choice == "g":
                 subprocess.run([sys.executable, str(ROOT / "deploy/field_tests/gamepad.py")], cwd=ROOT, env=ENV)
+            elif choice in ("i", "p"):
+                level_imu(model, choice == "p")
             elif choice == "k":
                 run(model, build or "", "keys", "--seconds", "20")
             elif choice in ("1", "2", "3") and build is None:
@@ -233,7 +252,7 @@ def main() -> None:
             elif choice in ("2", "3"):
                 walk(model, build, "hang" if choice == "2" else "floor")
             else:
-                print("請輸入 1、2、3、k、g、m、b 或 q。")
+                print("請輸入 1、2、3、k、g、i、p、m、b 或 q。")
         except subprocess.CalledProcessError as error:
             print(f"編譯或主機測試失敗（結束碼 {error.returncode}）。")
         except EOFError:

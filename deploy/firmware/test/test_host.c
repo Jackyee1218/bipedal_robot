@@ -253,6 +253,7 @@ static void test_controller(void) {
     controller c;
     ctl_init(&c);
     c.p.heading_clip = 0.0f; /* plain heading correction; the limit and turning are in test_heading */
+    c.p.vx_ramp_ticks = 0;   /* the soft start is in test_soft_start */
     const char *why = "";
     ctl_output out;
     ctl_sensors s;
@@ -401,6 +402,7 @@ static void test_heading(void) {
     ctl_init(&c);
     c.p.heading_clip = 0.5f;
     c.p.turn_ramp_ticks = 0;
+    c.p.vx_ramp_ticks = 0;
     c.p.track_ticks = 1000; /* the joints stand still here, whatever the model asks for */
     sensors_at(&s, DEFAULT_POS);
     CHECK(!ctl_cmd_heading(&c, 1.0f, false, 0.0f, &why), "heading refused outside WALK");
@@ -432,6 +434,46 @@ static void test_heading(void) {
     s.heading = wrap_angle(c.target_heading - 0.9f);
     ctl_step(&c, &s, CONTROL_DT_S, &o);
     CHECK(fabsf(c.obs[he] - 0.9f) < 1e-4f && fabsf(c.obs[vx] - CMD_VX_MAX) < 1e-6f, "unchanged without the limit");
+}
+
+static void test_soft_start(void) {
+    puts("[controller] soft start and standing level inside WALK");
+    controller c;
+    ctl_sensors s;
+    ctl_output o;
+    const char *why = "";
+    const int vx = 6, freq = 7;
+    ctl_init(&c);
+    CHECK(c.p.vx_ramp_ticks == (HEADING_ERROR_CLIP > 0.0f ? 50u : 0u), "soft start only for models that turn");
+    c.p.heading_clip = 0.5f;
+    c.p.vx_ramp_ticks = 50;
+    c.p.track_ticks = 1000000;
+    sensors_at(&s, DEFAULT_POS);
+    c.state = ST_STAND;
+    ctl_walk_still(&c, true);
+    CHECK(!c.still, "still only while walking");
+    CHECK(ctl_cmd_walk(&c, CMD_VX_MAX, GAIT_FREQ_MIN, 0.0f, false, &why), "full speed WALK");
+    float before = -1.0f;
+    for (int k = 0; k < 60; ++k) {
+        ctl_step(&c, &s, CONTROL_DT_S, &o);
+        CHECK(fabsf(c.obs[vx] - CMD_VX_MAX * fminf(k / 50.0f, 1.0f)) < 1e-6f && c.obs[vx] >= before, "speed grows over 1 s, tick %d", k);
+        before = c.obs[vx];
+    }
+    CHECK(ctl_cmd_set(&c, 0.0f, GAIT_FREQ_MIN, &why), "speed 0");
+    ctl_walk_still(&c, true);
+    for (int k = 0; k < 26; ++k) ctl_step(&c, &s, CONTROL_DT_S, &o);
+    const float phase = c.phase;
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.state == ST_WALK && o.torque && c.obs[freq] == 0.0f && c.phase == phase, "the gait clock stops");
+    for (int j = 0; j < 4; ++j) CHECK(fabsf((o.target[j] - DEFAULT_POS[j]) - (o.target[j + 4] - DEFAULT_POS[j + 4])) < 1e-5f, "left and right leg level, joint %d", j);
+    CHECK(fabsf(o.target[2] - DEFAULT_POS[2] - 0.4537856f) < 1e-4f, "crouch of 26 deg at the knee");
+    CHECK(fabsf(c.last_action[2] * ACTION_SCALE - 0.4537856f) < 1e-4f, "the policy sees the applied target");
+    ctl_walk_still(&c, false);
+    CHECK(ctl_cmd_set(&c, CMD_VX_MAX, GAIT_FREQ_MIN, &why), "push again");
+    ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.obs[vx] == 0.0f && c.obs[freq] == GAIT_FREQ_MIN && fabsf(o.target[2] - DEFAULT_POS[2] - 0.4537856f) < 0.02f, "restart from the crouch, speed from 0");
+    for (int k = 0; k < 50; ++k) ctl_step(&c, &s, CONTROL_DT_S, &o);
+    CHECK(c.still_w == 0.0f && fabsf(c.obs[vx] - CMD_VX_MAX) < 1e-6f, "back to the policy after 1 s");
 }
 
 static void test_user_keys(void) {
@@ -544,24 +586,66 @@ static void test_xbox(void) {
     const char *why = "";
     ctl_init(&ctl);
     ctl.p.heading_clip = 0.5f;
+    ctl.p.vx_ramp_ticks = 50;
+    ctl.p.track_ticks = 1000000;
     sensors_at(&sensors, DEFAULT_POS);
     ctl.state = ST_STAND;
     CHECK(ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0, false, &why), "start with zero forward speed");
     ctl_step(&ctl, &sensors, CONTROL_DT_S, &output);
-    xbox_steer(&remote, &ctl, &input, CMD_VX_MAX);
+    const float deg = 0.01745329252f;
+#define DRIVE(stick, ticks) for (int k = 0; k < (ticks); ++k) { \
+        xbox_steer(&remote, &ctl, &(stick), sensors.heading, CMD_VX_MAX); ctl_step(&ctl, &sensors, CONTROL_DT_S, &output); }
+    const xbox_input centre = {0}, ahead = {.forward = 1.0f}, ahead_left = {.right = -1.0f, .forward = 1.0f}, back = {.forward = -1.0f},
+                     back_right = {.right = 0.3f, .forward = -0.95f};
+    xbox_steer(&remote, &ctl, &input, 0.0f, CMD_VX_MAX);
     CHECK(ctl.cmd_vx == 0.0f && ctl.target_heading == ctl.walk_heading0, "no steering during first second");
     ctl.t_state = 1.0f;
-    xbox_steer(&remote, &ctl, &input, CMD_VX_MAX);
-    CHECK(ctl.cmd_vx == CMD_VX_MAX && fabsf(ctl.target_heading - 1.5707963f) < 1e-5f, "left stick requests left and forward");
-    xbox_steer(&remote, &ctl, &(xbox_input){0}, CMD_VX_MAX);
-    CHECK(ctl.cmd_vx == 0.0f, "released stick has no forward speed");
+    ctl.step_ticks = 50;
+    sensors.heading = 1.0f;
+    DRIVE(input, 1)
+    CHECK(remote.moving && ctl.turning && ctl.vx_now == 0.0f && fabsf(ctl.target_heading - 1.0f - 28.6f * deg) < 1e-4f, "left turns left in place");
+    sensors.heading = 2.0f;
+    DRIVE(input, 1)
+    CHECK(fabsf(ctl.target_heading - 2.0f - 28.6f * deg) < 1e-4f, "the target stays ahead while held");
+    DRIVE(centre, 1)
+    CHECK(!remote.moving && !ctl.turning && fabsf(ctl.target_heading - 2.0f) < 1e-5f, "release holds the present heading");
+    DRIVE(ahead_left, 1)
+    CHECK(!ctl.turning && ctl.vx_now == CMD_VX_MAX && fabsf(ctl.target_heading - 2.0f - 18.0f * deg) < 1e-4f, "forward and left walks a curve");
+    DRIVE(ahead, 1)
+    CHECK(ctl.vx_now == CMD_VX_MAX && fabsf(ctl.target_heading - 2.0f) < 1e-5f, "forward walks straight");
+    DRIVE(centre, 49)
+    CHECK(!ctl.still && ctl.cmd_vx == 0.0f, "keeps stepping for 1 s after the release");
+    DRIVE(centre, 2)
+    CHECK(ctl.still && ctl.state == ST_WALK && output.torque, "then stands still with torque");
+    DRIVE(ahead, 1)
+    CHECK(!ctl.still && ctl.vx_now == 0.0f, "a push steps again");
+    DRIVE(ahead, 25)
+    CHECK(fabsf(ctl.vx_now - 0.5f * CMD_VX_MAX) < 1e-5f, "at half speed after half a second");
+    DRIVE(ahead, 30)
+    DRIVE(back, 1)
+    CHECK(ctl.turning && fabsf(ctl.target_heading - 2.0f - 28.6f * deg) < 1e-4f, "back turns around to the left");
+    sensors.heading = wrap_angle(2.0f + 175.0f * deg);
+    DRIVE(back, 1)
+    CHECK(!ctl.turning && ctl.vx_now == CMD_VX_MAX && fabsf(wrap_angle(ctl.target_heading - 2.0f - 180.0f * deg)) < 1e-3f, "and walks that way");
+    DRIVE(centre, 1)
+    const float from = sensors.heading;
+    DRIVE(back_right, 1)
+    CHECK(wrap_angle(ctl.target_heading - from) < -20.0f * deg, "leaning right turns right");
+    DRIVE(centre, 1)
+
     CHECK(xbox_control_step(&remote, &pad, ST_WALK, true, false, 6900, 3000) == XBOX_NONE && remote.armed,
           "idle report gap with no direction command does not stop WALK");
     pad.report_ms = 7000;
-    pad.input = input;
-    xbox_steer(&remote, &ctl, &pad.input, CMD_VX_MAX);
+    pad.input = ahead;
+    DRIVE(ahead, 1)
+    pad.link_timeout_ms = 720;
+    CHECK(xbox_input_live(&pad, 60000) && xbox_control_step(&remote, &pad, ST_WALK, true, false, 60000, 3000) == XBOX_NONE && remote.armed,
+          "a held stick stays valid while the radio watches the link");
+    pad.link_timeout_ms = 5000;
+    CHECK(!xbox_input_live(&pad, 7750), "not with a slow link timeout");
+    pad.link_timeout_ms = 0;
     CHECK(xbox_control_step(&remote, &pad, ST_WALK, true, false, 7750, 3000) == XBOX_STALE,
-          "stale input stops directional motion");
+          "without a link timeout stale input stops directional motion");
     CHECK(ctl_cmd_stand(&ctl, &why), "loss requests the usual standing ramp");
     ctl_step(&ctl, &sensors, CONTROL_DT_S, &output);
     CHECK(ctl.state == ST_STAND && output.torque, "loss preserves torque in STAND");
@@ -595,6 +679,7 @@ int main(int argc, char **argv) {
     else puts("[obs] golden rollout skipped (export has no rollout data)");
     test_controller();
     test_heading();
+    test_soft_start();
     test_runlog();
     test_user_keys();
     test_xbox();

@@ -53,3 +53,5 @@ robot_v3/control/g2t2_vs_g2r_turn_in_place_20261222.mp4,outputs/robot_v3/control
 robot_v3/control/g2t2_vs_g2r_turn_right_20261222.mp4,outputs/robot_v3/control/sim2real/g2/remote_demo/g2t2_20261222/right_g2r_g2t2.mp4,走到一半往右轉 90°：g2r 不轉，g2t2 轉完再走
 robot_v3/control/issue_g2r_lean_grows_with_heading_error_20261223.mp4,outputs/robot_v3/control/sim2real/g2/remote_demo/g2t2_20261222/drift90_g2r_g2t2.mp4,問題：方向誤差隨時間變大時 g2r 前傾到約 3°，g2t2 約 0.3°（膝蓋零點偏 3.5°，兩邊方向誤差輸入都限制在 0.5 rad）
 robot_v3/control/issue_g2t2_fall_turning_in_first_step_20261223.mp4,outputs/robot_v3/control/sim2real/g2/remote_demo/g2t2_early_42/early_g2t2 甲_g2t2 乙.mp4,問題：起步第一步就邊走邊大轉 90° 會跌倒（64 台中 36%）；韌體改成先原地轉，且第一秒放寬方向誤差
+robot_v3/control/issue_g2t7_sway_vs_g2t8_20261224.mp4,outputs/robot_v3/control/sim2real/g2/g2t8_videos_20261224/straight_g2t7_g2t8.mp4,問題：g2t7 直走時左右搖晃約 ±10°，g2t8 約 ±5°
+robot_v3/control/g2t8_vs_g2t4_remote_slalom_20261224.mp4,outputs/robot_v3/control/sim2real/g2/g2t8_videos_20261224/slalom_g2t4_g2t8.mp4,同一組搖桿動作：g2t4 與 g2t8 蛇行

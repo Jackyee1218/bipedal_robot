@@ -435,3 +435,13 @@ SCENARIOS.update({
     "flat_turn_fast_v1": {**SCENARIOS["flat_fast_v4"], **_TURN},
     "dr_turn_fast_v1": {**SCENARIOS["dr_fast_v5"], **_TURN},
 })
+
+# Robustness round "g2t5" (2026-12-23, user: remote-control car steering, stop and stand level after a release, gentle restarts):
+# 70 % of the robots follow a random stick (stick_commands.py), IMU mounting tilt up to 4 deg (never trained before, 7-8 deg roll
+# read on the robot), friction up to 1.2 (g2t4 stalls in about 6 % of the 90 deg turns, mostly near 0.9).
+_STICK_DR = {**SCENARIOS["dr_turn_fast_train_v1"]["dr"], "imu_tilt": (0.0, 0.0698), "foot_friction": (0.15, 1.2)}
+SCENARIOS.update({
+    "dr_stick_fast_train_v1": {**SCENARIOS["dr_turn_fast_train_v1"], "dr": _STICK_DR, "gait_var": {**_GAIT_VAR_TURN, "stick": {"prob": 0.7}}},
+    "flat_stick_fast_v1": {**SCENARIOS["flat_turn_fast_v1"], "gait_var": {"stick": {}}},
+    "dr_stick_fast_v1": {**SCENARIOS["dr_turn_fast_v1"], "dr": _STICK_DR, "gait_var": {"stick": {}}},
+})

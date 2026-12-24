@@ -13,6 +13,23 @@
 
 輸出在 `outputs/robot_v2/deploy/calibration/{probe,capture}_<時間>/`。hip roll 兩邊靠得很近，往內扳會互撞，所以兩邊都先往外扳（程式中的 `FIRST_DIR`）。
 
+## 工具：`imu_level.py`（IMU 水平校正，2026-12-23）
+
+IMU 重新固定後，用手機水平儀校正外接 MPU6050 的安裝歪斜。程式不會開關扭矩。`v3_test.cmd` 選單的 `i` 是實機校正，`p` 是不用接機器人的練習。
+
+```powershell
+.venv_fw\Scripts\python.exe deploy\calibration\imu_level.py            # 實機
+.venv_fw\Scripts\python.exe deploy\calibration\imu_level.py --check    # 只量，不改檔案
+.venv_fw\Scripts\python.exe deploy\calibration\imu_level.py --practice # 練習，步驟和實機一樣，只用暫存檔（可加 shake 或 loose 看晃動、鬆脫的情況）
+.venv_fw\Scripts\python.exe deploy\calibration\imu_level.py --selftest
+```
+
+- 先輸入手機量到的機身歪斜，再量 7 秒 IMU。只修正兩者的差，所以機身真的歪時不會被當成 IMU 歪。
+- 誤差小於 0.5° 不修改；超過 15° 拒絕，請檢查 IMU 是否鬆脫或裝反；量測時晃動也會拒絕。
+- 結果寫進 `robot_v3_mpu6050.h`，每次的新舊值記在 `robot_v3_mpu6050_history.json`。**重新編譯並燒錄後才生效**；燒錄前重複執行不會修正兩次。
+- 繞垂直軸的歪斜（IMU 在平面上轉了角度）無法用這個方法量到。
+- 2026-12-23：自我測試通過，並用實機紀錄重播過流程；**尚未在實機上執行**。
+
 ## `robot_v2.json`（2026-11-23 實測，`verified: true`）
 
 | 欄位 | 意義 | 來源 |

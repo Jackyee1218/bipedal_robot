@@ -20,6 +20,7 @@
 | [`calibration/`](calibration/README.md) | 實機校正檔（伺服 ID、方向、零點、IMU 軸向）：2026-11-23 實測，`verified: true`；hip roll（偏約 3.3°）與尾巴零點待確認 |
 | [`actuator_bench/`](actuator_bench/README.md) | 單顆馬達測試（步驟 2）：暫存器、步階響應、正弦掃頻（E0–E2）、JOG 分析，和模擬馬達模型比對 |
 | [`field_tests/`](field_tests/README.md) | 整機測試（步驟 5–7）：分階段懸空測試 `hanging_test`（開迴路回放／閉迴路 WALK＋每顆馬達電壓電流表） |
+| [`stick_sim/`](stick_sim/README.md) | 沒有實機時用手把或滑鼠試搖桿操控：板上控制器的程式接模擬機器人（2026-12-23） |
 | [`viewer/`](viewer/README.md) | 實機 session 重播與即時檢視（2026-12-13）：IMU 姿態＋10 個關節套到 3D 模型、目標姿勢、兩腳距離；只需要 Python 標準函式庫與瀏覽器 |
 
 ## 步驟

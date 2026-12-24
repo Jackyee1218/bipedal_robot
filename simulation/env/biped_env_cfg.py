@@ -89,6 +89,12 @@ class RewardWeightsCfg:
     effort_peak: float = 0.0
     """max(sum over all joints of |tau| - ``effort_peak_free``, 0) [N m] (robot v3 g2t3, 2026-12-23): the servos share one battery,
     so simultaneous torque is what pulls the voltage down. Only computed when weighted."""
+    vx_avg_error: float = 0.0
+    """|low-pass(v_fwd - cmd_vx)|, time constant 1 s [m/s] (robot v3 g2t6, 2026-12-23): the speed swings by 2-3 cm/s within each step,
+    so ``track_vx``, which sees single instants, hardly notices a mean that is 3 cm/s off. Only computed when weighted."""
+    heading_error_abs: float = 0.0
+    """min(|heading error|, 0.5) [rad] (robot v3 g2t6): keeps costing while a turn is stuck short of the target, where ``track_heading``
+    is flat and ``heading_progress`` pays nothing. Only computed when weighted."""
     heading_progress: float = 0.0
     """Decrease of |heading error| to the current target per second [rad/s] (robot v3 g2t, 2026-12-22): the episode sum is the
     angle turned towards the target, so it has a constant gradient at large errors, where ``track_heading`` is flat, and
@@ -193,6 +199,8 @@ class GaitVariationCfg:
     control); 0 (default) = the target never changes. Standing robots get their current heading as the target."""
     heading_step_range: float = 0.0
     """New target heading = current heading + uniform in +-range [rad]."""
+    stick: dict | None = None
+    """Random remote-control commands (robot v3, 2026-12-23): settings of ``simulation/env/stick_commands.py``; None = off."""
     clearance_range: tuple[float, float] | None = None
     """Commanded swing-foot apex height above the stance foot [m], sampled with each command (interface v2 only).
     Rewarded at touchdown by the ``clearance`` reward term."""
@@ -335,6 +343,9 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     """[rad/s] body yaw rate that ``yaw_rate_excess`` lets through (52 deg/s)."""
     effort_peak_free: float = 1.3
     """[N m] summed joint torque that ``effort_peak`` lets through (g2t2 marching peaks at 1.1-1.2, turning at 2.1)."""
+    effort_peak_friction_gain: float = 0.0
+    """[N m] added to ``effort_peak_free`` per unit of foot friction above 0.5 (robot v3 g2t7): turning in place scrubs the soles, so
+    a grippy floor needs more torque; with one fixed limit g2t6 stopped turning above friction 0.6. 0 (default) = off."""
     turn_cost_min_error: float = 0.0
     """[rad] ``yaw_rate_excess`` and ``effort_peak`` count only while |heading error| is above this (robot v3 g2t4: without it the
     policy also walked at half speed to save torque); 0 (default) = always."""

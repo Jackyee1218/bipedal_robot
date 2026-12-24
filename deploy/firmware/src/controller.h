@@ -6,6 +6,7 @@
  *          stand_handover.py, which passed 100 % in simulation.
  *   STAND --WALK vx f--> WALK: the student policy drives all 10 joints, gait clock starts at 0, target heading =
  *          heading at the hand-over.
+ *          Models that turn start softly (vx_ramp_ticks) and can stand still inside WALK (ctl_walk_still).
  *   WALK --STAND--> STAND (targets ramp to the stance over STAND_RAMP_S; not tested in simulation yet)
  *   any --STOP / fault--> OFF / FAULT: torque off (the robot is no longer held!)
  *
@@ -92,6 +93,8 @@ typedef struct {
     float cmd_vx_max, freq_min, freq_max;
     float heading_clip;          /* HEADING_ERROR_CLIP */
     uint32_t turn_ramp_ticks;    /* the limit grows from 0 to heading_clip over the first ticks of WALK: a large turn in the very first step made 36 % fall in simulation */
+    uint32_t vx_ramp_ticks;      /* models that turn: the speed command grows from 0 over the first ticks of stepping (WALK entry and after ctl_walk_still). g2t8 at once: 4.5 % fell in simulation, over 1 s: 0.2 % */
+    float still_in_s, still_out_s; /* ctl_walk_still: time to move to the level crouch and back to the policy */
     float turn_start_deg, turn_done_deg; /* march in place (speed 0) above turn_start until the error is below turn_done */
 } ctl_params;
 
@@ -111,6 +114,10 @@ typedef struct {
     float phase, target_heading;
     float walk_heading0;         /* heading at WALK entry, the zero of ctl_cmd_heading */
     bool turning;                /* turning in place towards target_heading: the policy gets speed 0 */
+    bool still;                  /* WALK without stepping: gait clock stopped, level crouch (ctl_walk_still) */
+    float still_w;               /* 0 = policy targets, 1 = level crouch */
+    uint32_t step_ticks;         /* control periods since the robot started to step */
+    float vx_now;                /* speed command the policy got this period */
     bool walk_zero_heading_error; /* option for the current WALK command */
     int track_bad, sensor_bad;
     obs_history hist;
@@ -129,6 +136,10 @@ bool ctl_cmd_set(controller *c, float vx, float freq, const char **why); /* chan
 /* New direction while walking [rad, left positive]: from the WALK entry heading, or from the current one (relative). Large
    changes are turned in place first, then the robot walks on at cmd_vx. Only for models with HEADING_ERROR_CLIP. */
 bool ctl_cmd_heading(controller *c, float angle, bool relative, float current_heading, const char **why);
+/* While walking: stop stepping and stand level under policy control, or step again. The caller first sets speed 0. */
+void ctl_walk_still(controller *c, bool still);
+/* 0..1: how far the soft start of the speed command has come. */
+float ctl_soft(const controller *c);
 bool ctl_cmd_stand(controller *c, const char **why);
 void ctl_cmd_stop(controller *c);
 ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pending, bool pressed,

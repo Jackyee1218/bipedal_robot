@@ -54,10 +54,29 @@ static void publish_link(bool connected) {
     critical_section_enter_blocking(&mailbox_lock);
     ++mailbox.link_generation;
     mailbox.connected = connected;
+    if (!connected) mailbox.link_timeout_ms = 0;
     mailbox.have_report = false;
     mailbox.pressed = 0;
     mailbox.input = (xbox_input){0};
     critical_section_exit(&mailbox_lock);
+}
+
+static unsigned link_updates;
+
+/* A steadily held stick sends no reports, so a lost pad shows only as a lost link. BTstack connects with a supervision timeout of
+   720 ms, but the pad may ask for a longer one: accept its request (as before) and then shorten the timeout again. If that fails,
+   xbox_input_live falls back to the report timeout. */
+static void link_parameters(uint16_t interval, uint16_t latency, uint16_t timeout) { /* units 1.25 ms, events, 10 ms */
+    critical_section_enter_blocking(&mailbox_lock);
+    mailbox.link_timeout_ms = 10u * timeout;
+    critical_section_exit(&mailbox_lock);
+    const uint16_t wanted = XBOX_LINK_TRUST_MS / 10;
+    if (timeout <= wanted || link_updates >= 3) return;
+    ++link_updates;
+    /* the specification requires timeout > 2 x (1 + latency) x interval; leave twice that */
+    const uint32_t most = (uint32_t)wanted * 8u / (4u * interval);
+    if (latency + 1u > most) latency = most > 1u ? (uint16_t)(most - 1u) : 0u;
+    gap_update_connection_parameters(connection, interval, interval, latency, wanted);
 }
 
 static void publish_report(const uint8_t *data, uint16_t length) {
@@ -179,8 +198,23 @@ static void handle_hci_event(uint8_t type, uint16_t channel, uint8_t *packet, ui
         }
         connection = gap_subevent_le_connection_complete_get_connection_handle(packet);
         BLE_LINE("XBOX LINK UP");
+#ifdef XBOX_BLE_RUNTIME
+        link_updates = 0;
+        link_parameters(gap_subevent_le_connection_complete_get_conn_interval(packet), gap_subevent_le_connection_complete_get_conn_latency(packet),
+                        gap_subevent_le_connection_complete_get_supervision_timeout(packet));
+#endif
         sm_request_pairing(connection);
         break;
+#ifdef XBOX_BLE_RUNTIME
+    case HCI_EVENT_LE_META:
+        if (hci_event_le_meta_get_subevent_code(packet) != HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE ||
+            hci_subevent_le_connection_update_complete_get_connection_handle(packet) != connection ||
+            hci_subevent_le_connection_update_complete_get_status(packet) != ERROR_CODE_SUCCESS) break;
+        link_parameters(hci_subevent_le_connection_update_complete_get_conn_interval(packet),
+                        hci_subevent_le_connection_update_complete_get_conn_latency(packet),
+                        hci_subevent_le_connection_update_complete_get_supervision_timeout(packet));
+        break;
+#endif
     case HCI_EVENT_DISCONNECTION_COMPLETE:
         if (hci_event_disconnection_complete_get_connection_handle(packet) != connection) break;
         btstack_run_loop_remove_timer(&connect_timer);

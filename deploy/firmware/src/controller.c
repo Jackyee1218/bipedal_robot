@@ -20,6 +20,9 @@
 #define WALK_MAX_DEG_S 0
 #endif
 
+/* level crouch relative to DEFAULT_POS [deg]: the start pose of the g2r / g2t training (simulation/env/scenarios.py _STAND_G2R) */
+static const float STILL_DEG[NUM_JOINTS] = {0, -13, 26, -13, 0, -13, 26, -13, 0, 12};
+
 void ctl_default_params(ctl_params *p) {
     p->init_peak_deg_s = 10.0f;
     p->init_min_s = 2.0f;
@@ -40,6 +43,9 @@ void ctl_default_params(ctl_params *p) {
     p->freq_max = GAIT_FREQ_MAX;
     p->heading_clip = HEADING_ERROR_CLIP;
     p->turn_ramp_ticks = 50;
+    p->vx_ramp_ticks = HEADING_ERROR_CLIP > 0.0f ? 50 : 0;
+    p->still_in_s = 0.5f;
+    p->still_out_s = 1.0f;
     p->turn_start_deg = 20.0f;
     p->turn_done_deg = 10.0f;
 }
@@ -106,6 +112,12 @@ bool ctl_cmd_heading(controller *c, float angle, bool relative, float current_he
     if (!(fabsf(angle) <= 180.0f * DEG + 1e-3f)) { *why = "angle outside -180..180 deg"; return false; }
     c->target_heading = wrap_angle((relative ? current_heading : c->walk_heading0) + angle);
     return true;
+}
+
+void ctl_walk_still(controller *c, bool still) { c->still = still && c->state == ST_WALK; }
+
+float ctl_soft(const controller *c) {
+    return c->step_ticks < c->p.vx_ramp_ticks ? (float)c->step_ticks / (float)c->p.vx_ramp_ticks : 1.0f;
 }
 
 bool ctl_cmd_stand(controller *c, const char **why) {
@@ -204,8 +216,8 @@ static void build_obs(controller *c, const ctl_sensors *s, bool walking) {
         const float clip = c->p.heading_clip * (c->ticks_in_state < c->p.turn_ramp_ticks ? (float)c->ticks_in_state / (float)c->p.turn_ramp_ticks : 1.0f);
         heading_error = fminf(fmaxf(heading_error, -clip), clip);
     }
-    in.cmd_vx = walking && !c->turning ? c->cmd_vx : 0.0f;
-    in.gait_freq = walking ? c->gait_freq : 0.0f;
+    in.cmd_vx = c->vx_now = walking && !c->turning && !c->still ? c->cmd_vx * ctl_soft(c) : 0.0f;
+    in.gait_freq = walking && !c->still ? c->gait_freq : 0.0f;
     in.heading_error = heading_error;
     for (int j = 0; j < NUM_JOINTS; ++j) {
         in.joint_pos_rel[j] = s->q[j] - DEFAULT_POS[j];
@@ -274,7 +286,9 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
         c->clearance = c->pend_clr;
         c->phase = 0.0f;
         c->target_heading = c->walk_heading0 = s->heading;
-        c->turning = false;
+        c->turning = c->still = false;
+        c->still_w = 0.0f;
+        c->step_ticks = 0;
         memset(c->last_action, 0, sizeof(c->last_action));
         enter(c, ST_WALK);
     }
@@ -338,7 +352,20 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
             }
         }
         out->policy_ran = true;
-        c->phase = fmodf(c->phase + c->gait_freq * dt, 1.0f);
+        const float step = fminf(dt, CONTROL_DT_S);
+        c->still_w += c->still ? step / c->p.still_in_s : -step / c->p.still_out_s;
+        c->still_w = fminf(fmaxf(c->still_w, 0.0f), 1.0f);
+        const float w = smoothstep(c->still_w);
+        for (int j = 0; w > 0.0f && j < NUM_JOINTS; ++j) {
+            out->target[j] += w * (DEFAULT_POS[j] + STILL_DEG[j] * DEG - out->target[j]);
+            c->last_action[j] = (out->target[j] - DEFAULT_POS[j]) / ACTION_SCALE; /* as in training: the policy sees what was applied */
+        }
+        if (c->still) {
+            c->step_ticks = 0;
+        } else {
+            ++c->step_ticks;
+            c->phase = fmodf(c->phase + c->gait_freq * dt, 1.0f);
+        }
         break;
     }
     }

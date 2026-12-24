@@ -9,6 +9,7 @@
 | `biped_env_cfg.py` | 所有參數：`BipedWalkEnvCfg`、獎勵權重 `RewardWeightsCfg`、隨機化 `DomainRandCfg`、步態變化 `GaitVariationCfg` |
 | `terrain.py` | 地形產生：`graded_bumps`（分級凸起，`control/sim2real`）、`x_profile`（沿前進方向的斜坡／台階，`evaluation/generalization`） |
 | `scenarios.py` | 具名、帶版本的場景（訓練與驗收用 `SCENARIOS`，壓力測試用 `STRESS_V1`）與 `apply_scenario()` |
+| `stick_commands.py` | 隨機搖桿指令（連點、長推、左右、停下後再推），規則同 `deploy/stick_sim/` 的模式 4；由 `gait_var.stick` 開啟，預設關閉 |
 
 ## 和實驗一的差異
 
@@ -104,7 +105,9 @@
   - `flat_fast_v4`：實測標稱配置，從直立蹲起步；`flat_fast_v4_default` 同條件但從預設站姿起步。
   - `slippery_fast_v4`：同 `flat_fast_v4`，摩擦 0.18–0.22。
   - 轉向（2026-12-22，`decisions.md` #45）：`dr_turn_fast_train_v1`（訓練，＝`dr_gait_fast_train_v6`＋行進中改變目標方向、三成原地踏步）、`flat_turn_fast_v1`（＝`flat_fast_v4`）、`dr_turn_fast_v1`（＝`dr_fast_v5`），方向誤差輸入都限制在 ±0.5 rad。相關設定 `heading_error_clip`、`heading_step_prob`、`heading_step_range` 與獎勵 `heading_progress` 預設關閉，舊場景評估 IDENTICAL。
+  - 搖桿（2026-12-23，`decisions.md` #48）：`dr_stick_fast_train_v1`（訓練，＝`dr_turn_fast_train_v1`＋七成隨機搖桿、IMU 歪 0–4°、摩擦 0.15–1.2）、`flat_stick_fast_v1`、`dr_stick_fast_v1`（評估，全部聽搖桿）。
   - 轉向時的出力（2026-12-23，g2t3／g2t4）：獎勵 `yaw_rate_excess`、`effort_peak`，設定 `yaw_rate_free`、`effort_peak_free`、`heading_progress_cap`、`turn_cost_min_error`，預設都關閉。
+  - 搖桿訓練（2026-12-24，g2t6–g2t8）：獎勵 `vx_avg_error`（1 秒平均的速度誤差）、`heading_error_abs`（卡在差一點的角度時持續扣分），設定 `effort_peak_friction_gain`（總扭矩上限隨摩擦放寬），預設都關閉。
   - `dr_fast_v5`：中等隨機化評估，含新的質量配置、零點與起步。
 
   起步站姿的選定見 `outputs/robot_v3/control/sim2real/g2/start_pose/README.md`。

@@ -18,6 +18,7 @@ from core import interface_v2 as itf2
 from ..metrics import WalkTracker
 from core.robots import get_robot
 from .biped_env_cfg import BipedWalkEnvCfg
+from .stick_commands import StickCommands
 
 
 def _activate_nested_contact_reporters(robot_path: str) -> None:
@@ -159,8 +160,11 @@ class BipedWalkEnv(DirectRLEnv):
         self.completed_episodes: list[dict[str, torch.Tensor]] = []
         self._init_gait_variation()
         self._init_runtime_randomisation()
+        if self.cfg.gait_var.stick is not None:
+            self._stick = StickCommands(self, self.cfg.gait_var.stick)
         self._episode_sums = {k: torch.zeros(n, device=dev) for k in self.cfg.rewards.to_dict()}
         self._prev_heading = torch.zeros(n, device=dev)  # rewards.heading_progress
+        self._vx_err_avg = torch.zeros(n, device=dev)  # rewards.vx_avg_error
         self._compute_state()
 
     # ------------------------------------------------------------------ scene
@@ -299,6 +303,8 @@ class BipedWalkEnv(DirectRLEnv):
         self._apply_pushes()
         self.prev_actions[:] = self.actions
         self.actions[:] = actions.clamp(-itf.ACTION_CLIP, itf.ACTION_CLIP)
+        if self._stick is not None:  # gait_var.stick: level standing pose while the stick is released
+            self.actions[:] = self._stick.blend(self.actions)
         new_target = itf.action_to_joint_targets(self.actions, self.default_leg_pos)
         if self.cfg.dr.action_drop_prob is not None:  # missed bus writes keep the previous targets
             keep = torch.rand(self.num_envs, device=self.device) < self.cfg.dr.action_drop_prob
@@ -539,6 +545,11 @@ class BipedWalkEnv(DirectRLEnv):
         if w.pitch_excess != 0.0:  # robot v3 g2r: torso pitch beyond pitch_free (forward lean > 0)
             pitch = torch.asin(self.projected_gravity[:, 0].clamp(-1.0, 1.0)).abs()
             terms["pitch_excess"] = (pitch - c.pitch_free).clamp_min(0)
+        if w.vx_avg_error != 0.0:  # robot v3 g2t6
+            self._vx_err_avg += self.step_dt / (1.0 + self.step_dt) * (v[:, 0] - self.cmd_vx - self._vx_err_avg)
+            terms["vx_avg_error"] = self._vx_err_avg.abs()
+        if w.heading_error_abs != 0.0:  # robot v3 g2t6
+            terms["heading_error_abs"] = self.heading_error.abs().clamp_max(0.5)
         if w.heading_progress != 0.0:  # robot v3 g2t: angle turned towards the target of this step (before any resample)
             target = self.heading_error + self.heading
             before = itf.wrap_angle(target - self._prev_heading).abs()
@@ -549,7 +560,13 @@ class BipedWalkEnv(DirectRLEnv):
         if w.yaw_rate_excess != 0.0:  # robot v3 g2t3
             terms["yaw_rate_excess"] = (self.robot.data.root_ang_vel_b.torch[:, 2].abs() - c.yaw_rate_free).clamp_min(0) * (self.heading_error.abs() >= c.turn_cost_min_error)
         if w.effort_peak != 0.0:  # robot v3 g2t3: all joints share one battery
-            terms["effort_peak"] = (self.robot.data.applied_torque.torch.abs().sum(-1) - c.effort_peak_free).clamp_min(0) * (self.heading_error.abs() >= c.turn_cost_min_error)
+            counts = self.heading_error.abs() >= c.turn_cost_min_error
+            if self._stick is not None:  # also while it starts to step again
+                counts = counts | self._stick.restarting
+            free = c.effort_peak_free
+            if c.effort_peak_friction_gain != 0.0:
+                free = free + c.effort_peak_friction_gain * (self._foot_friction - 0.5).clamp_min(0)
+            terms["effort_peak"] = (self.robot.data.applied_torque.torch.abs().sum(-1) - free).clamp_min(0) * counts
         if w.tail_motion != 0.0:  # robot v3 gait 2: tail swing amplitude (the last two action joints are the tail)
             tail = self.leg_pos[:, -2:] - self.default_leg_pos[:, -2:]
             terms["tail_motion"] = torch.square(tail[:, 0]) + torch.square(tail[:, 1] - c.tail_pitch_ref)
@@ -563,10 +580,11 @@ class BipedWalkEnv(DirectRLEnv):
     # ------------------------------------------------------------------ gait diversity (control/sim2real phase 3)
     def _init_gait_variation(self):
         gv, n, dev = self.cfg.gait_var, self.num_envs, self.device
-        self._gait_var_on = (gv.resample_interval_s is not None or gv.zero_speed_prob > 0 or gv.stand_prob > 0
+        self._stick = None  # created with the runtime randomisation (needs the joint limits and the start pose)
+        self._gait_var_on = (gv.resample_interval_s is not None or gv.zero_speed_prob > 0 or gv.stand_prob > 0 or gv.stick is not None
                              or gv.clearance_range is not None)
         self._clearance_on = gv.clearance_range is not None or self.cfg.clearance_target is not None
-        self._phase_acc = torch.zeros(n, device=dev) if gv.resample_interval_s is not None else None
+        self._phase_acc = torch.zeros(n, device=dev) if gv.resample_interval_s is not None or gv.stick is not None else None
         self._next_resample = torch.full((n,), float("inf"), device=dev)
         self.clearance_cmd = torch.zeros(n, device=dev)
         if gv.clearance_range is None and self.cfg.clearance_target is not None:
@@ -608,6 +626,8 @@ class BipedWalkEnv(DirectRLEnv):
             due = t >= self._next_resample
             if bool(due.any()):
                 self._sample_commands(due.nonzero().flatten())
+        if self._stick is not None:
+            self._stick.step()
         if self._clearance_on:
             z = self.robot.data.body_pos_w.torch[:, self._foot_body_ids, 2]
             rel = z - z.flip(-1)  # each foot relative to the other one
@@ -852,7 +872,10 @@ class BipedWalkEnv(DirectRLEnv):
         self.phase0[env_ids] = torch.rand(n, device=dev) if self.cfg.init_phase_random else 0.0
         yaw = uniform(self.cfg.init_yaw_range)
         self._prev_heading[env_ids] = yaw
+        self._vx_err_avg[env_ids] = 0.0
         self.target_heading[env_ids] = itf.wrap_angle(yaw + uniform(self.cfg.heading_offset_range))
+        if self._stick is not None:
+            self._stick.reset(env_ids)
         self.actions[env_ids] = 0.0
         self.prev_actions[env_ids] = 0.0
         self.q_target[env_ids] = self.default_leg_pos[env_ids]
