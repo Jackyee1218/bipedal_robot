@@ -1,0 +1,2 @@
+   text	   data	    bss	    dec	    hex	filename
+ 367864	      0	  11796	 379660	  5cb0c	C:/bipedal_robot/outputs/robot_v3/deploy/firmware_build/20261215_181629/biped_runtime.elf

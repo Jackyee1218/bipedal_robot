@@ -29,8 +29,12 @@ parser.add_argument("--scenario", default=None, help="Training scenario (default
 parser.add_argument("--reward_preset", default=None, help="Key of TeacherCfg.reward_presets (round 5: obs_lateral).")
 parser.add_argument("--symmetry", action="store_true", help="Left-right mirror augmentation + mirror loss.")
 parser.add_argument("--max_iterations", type=int, default=None)
+parser.add_argument("--save_interval", type=int, default=None)
 parser.add_argument("--num_envs", type=int, default=None)
 parser.add_argument("--init", type=str, default=None, help="Teacher checkpoint to resume from (55 inputs).")
+parser.add_argument("--env_preset", default=None, help="Key of TeacherCfg.env_presets (robot v3: tight_vx).")
+parser.add_argument("--std", type=float, default=None, help="Exploration std after loading (default: override_std).")
+parser.add_argument("--mirror_coeff", type=float, default=None, help="Mirror loss weight (default: mirror_loss_coeff).")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -59,7 +63,7 @@ from flat_pipeline.policy import actor_mean, freeze_normalizer, load_actor, make
 def runner_cfg(t, a, max_iterations: int) -> RslRlOnPolicyRunnerCfg:
     return RslRlOnPolicyRunnerCfg(
         seed=t.seed, device="cuda:0", num_steps_per_env=t.num_steps_per_env, max_iterations=max_iterations,
-        save_interval=t.save_interval, experiment_name="exp2_sim2real_teacher", empirical_normalization=False,
+        save_interval=args_cli.save_interval or t.save_interval, experiment_name="exp2_sim2real_teacher", empirical_normalization=False,
         obs_groups={"actor": ["policy"], "critic": ["critic"]}, clip_actions=None,
         actor=RslRlMLPModelCfg(hidden_dims=list(a.hidden_dims), activation=a.activation, obs_normalization=a.obs_normalization,
                                distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=t.init_std)),
@@ -121,6 +125,8 @@ def main():
         t.scenario = args_cli.scenario
     if args_cli.symmetry:
         t.symmetry = True
+    if args_cli.mirror_coeff is not None:
+        t.mirror_loss_coeff = args_cli.mirror_coeff
     total = args_cli.max_iterations or t.max_iterations
     env = make_env(pipe, t.scenario, args_cli.num_envs or t.num_envs, pipe.collect.episode_s, t.seed, record=False,
                    obs_version=2, push_interval_s=t.push_interval_s, push_speed=t.push_speed)
@@ -131,6 +137,17 @@ def main():
             setattr(env.cfg.rewards, k, v)
     for k, v in t.env_overrides.items():
         setattr(env.cfg, k, v)
+    if args_cli.env_preset:
+        for k, v in t.env_presets[args_cli.env_preset].items():
+            obj, name = env.cfg, k  # dotted keys reach sub-configs, e.g. gait_var.sigma_clearance
+            while "." in name:
+                head, name = name.split(".", 1)
+                obj = getattr(obj, head)
+            if not hasattr(obj, name):
+                raise KeyError(f"env preset key {k} does not exist")
+            setattr(obj, name, v)
+    if args_cli.std is not None:
+        t.override_std = args_cli.std
     out = run_dir(env.rb, "teacher", args_cli.tag)
     agent_cfg = handle_deprecated_rsl_rl_cfg(runner_cfg(t, pipe.actor, total), metadata.version("rsl-rl-lib"))
     if args_cli.init:
@@ -149,6 +166,10 @@ def main():
     runner.load(str(init_path), load_cfg={"actor": True}, strict=True, map_location=agent_cfg.device)
     actor = runner.alg.actor
     freeze_normalizer(actor)
+    if t.override_std is not None:
+        with torch.no_grad():
+            actor.distribution.std_param.fill_(t.override_std)
+        print(f"[teacher] exploration std set to {t.override_std}", flush=True)
 
     t0 = time.time()
     warm = min(t.critic_warmup_iters, total)  # also when resuming: only the actor is loaded, the critic is new

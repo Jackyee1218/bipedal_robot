@@ -1,48 +1,53 @@
 # deploy：實體機器人（實驗二，進行中）
 
-把模擬中訓練好的策略（`control/sim2real` 的 student v5）放到 3D 列印的實體機器人上走起來。
-這裡的程式在實機上執行，**不可依賴 Isaac Lab**，只能使用 `core/`（介面、機器人定義、伺服對照）。
-控制板已改用「芒果磚」（台灣的開發板），不是原本暫定的 Pi Zero 2 W，見下方實機紀錄。
-目前板上程式還沒有放進這個資料夾，下列子資料夾仍是預定。
+把模擬中訓練好的策略放到 3D 列印的實體機器人上走起來。目前使用 **robot v3**。
 
-## 實機測試紀錄
+> **要操控機器人，讀 [`OPERATION.md`](OPERATION.md)。要選模型，讀 [`models/README.md`](models/README.md)。** 這份 README 只說明資料夾內容與開發步驟。
 
-### 2026-10-15 ~ 2026-11-18（使用者 2026-11-18 回報）
+這裡的程式在實機或 PC 上執行，**不可依賴 Isaac Lab**（`export/` 的匯出程式例外：只在 PC 上用來產生檔案）。
+控制板是「芒果磚」MANGO X4（RP2350，台灣的開發板）；板上程式由本專案負責（使用者 2026-11-19 決定）。
 
-**完成的部分**
-- robot v1 的所有零件已經 3D 列印並組裝完成；10 顆 HD-1910 馬達全部到貨並接上控制板。
-- 控制板用「芒果磚」（台灣開發板），直接黏在軀幹頂蓋上。
-- **模擬訓練出的行走模型在實機上有效**：機器人可以走路，最多約 8 步，之後跌倒（原因見問題 1）。
-  這代表 sim-to-real 的路線（只用 IMU 與伺服讀值的可部署觀測）在實機上成立。
+- **實機測試紀錄**：[`test_log.md`](test_log.md)。
+- **各步驟的狀態**：[`docs/progress.md`](../docs/progress.md)「實機部署的子步驟」；待辦問題在 [`docs/backlog.md`](../docs/backlog.md)。
+- **伺服供電**：見 [`power_supply.md`](power_supply.md)（唯一的規格來源）。robot v3 由電池直接供電；降壓模組 SD026 是 robot v2 時期使用的。
+- **馬達資料**：通訊協定、暫存器表、上機前檢查表在 [`hardware/design_refs/hd1910/docs/`](../hardware/design_refs/hd1910/README.md)。
+- **組員的 v1 交接包**（懸空回放韌體、實測的 ID／方向／零點、IMU 與供電紀錄）：zip 檔 `MANGO_X4_HANDOFF_20261117-162644.zip`（3.1 GB）留在專案外當備份，不再整包解壓（`docs/decisions.md` #32）。需要的程式與資料已複製到這裡並註明來源；編譯韌體的工具鏈用 `firmware/setup_toolchain.ps1` 解到 `tools/fw_toolchain/`。
 
-**問題 1：約 8 步後腿軟跌倒（由其他成員處理，不在本專案範圍）**
-- 現象：走幾步之後馬達力道不足、腿軟，機器人跌倒。
-- 初步判斷是開發板提供的電流不足，**但還沒確定**是電流問題，還是馬達本身的極限（使用者特別擔心最上面的馬達要帶動整隻腳）。
-- 本專案可提供的參考數字（模擬，`outputs/robot_v1/evaluation/load_analysis/load_v1_20261015/`）：整機行走平均約 **3 A**、峰值 **8.8 A**；
-  最吃力的關節是 hip pitch，RMS 扭矩約為額定扭矩的 70%。
-- 建議的分辨方法：行走時回讀每顆馬達的**電壓、負載、溫度**暫存器。電壓明顯下降代表供電問題；電壓正常但負載一直頂滿，才是馬達極限。
-  實測的延遲與扭矩之後也要拿來校正模擬的馬達模型。
+## 子資料夾
 
-**問題 2：腿部馬達線太短（硬限制，因此決定做 robot v2）**
-- 馬達線整條 16 cm（含兩端接頭）。兩顆馬達平行擺放時，連接器之間大約 **12 cm 是極限**，最好小於這個數字，稍微超過一點還可以接受。
-  使用者表示找不到更長的線，也不考慮分線板或自製線材。
-- 所有馬達是單一一條串聯。從芒果磚拉到尾巴兩顆馬達、再拉回來的走線**沒有問題**；**線長不夠的只有腿部**。
-- 目前的接法是左腿 1→2→3→4、再接右腿 4→3→2→1（每腿由上到下編號 1 hip_roll、2 hip_pitch、3 knee、4 ankle），
-  兩腳腳踝之間有一段線，等於幫機器人戴上腳鍊，嚴重妨礙行走。
-- 想改成「折返」接法，例如 1→3→4→2，讓跨腿的那段線在髖部高度。但這樣會有一段線從腳踝（4）拉回大腿上端（2），
-  在 v1 的尺寸下這段約 162 mm，超過 12 cm。
-- 決定：做 **robot v2，縮短大腿與小腿**，讓折返接法的每一段線都在 12 cm 以內。規劃見 `hardware/v2_backlog.md`。
+| 資料夾 | 內容 |
+|---|---|
+| [`models/`](models/README.md) | 可用模型的名稱、狀態、檔案位置（`models.json`） |
+| [`export/`](export/README.md) | 把學生模型匯出成 C 標頭檔（int8 權重放 SRAM）＋標準答案測試資料 |
+| [`firmware/`](firmware/README.md) | 芒果磚上的 50 Hz 閉迴路程式（C，Pico SDK）與 PC 單元測試 |
+| [`host/`](host/README.md) | PC 端通用 USB 指令與遙測記錄工具（`robot_cli.py`），其他資料夾的測試程式都透過它或引用它的欄位定義 |
+| [`calibration/`](calibration/README.md) | 實機校正檔（伺服 ID、方向、零點、IMU 軸向）：2026-11-23 實測，`verified: true`；hip roll（偏約 3.3°）與尾巴零點待確認 |
+| [`actuator_bench/`](actuator_bench/README.md) | 單顆馬達測試（步驟 2）：暫存器、步階響應、正弦掃頻（E0–E2）、JOG 分析，和模擬馬達模型比對 |
+| [`field_tests/`](field_tests/README.md) | 整機測試（步驟 5–7）：分階段懸空測試 `hanging_test`（開迴路回放／閉迴路 WALK＋每顆馬達電壓電流表） |
+| [`stick_sim/`](stick_sim/README.md) | 沒有實機時用手把或滑鼠試搖桿操控：板上控制器的程式接模擬機器人（2026-12-23） |
+| [`viewer/`](viewer/README.md) | 實機 session 重播與即時檢視（2026-12-13）：IMU 姿態＋10 個關節套到 3D 模型、目標姿勢、兩腳距離；只需要 Python 標準函式庫與瀏覽器 |
 
-## 預定的步驟（草案，開始前會再和使用者確認）
+## 開發步驟（robot v2 時期訂定）
 
-| 步驟 | 預定子資料夾 | 內容 | 通過條件 | 狀態（2026-11-18） |
-|---|---|---|---|---|
-| 1. 採購與試印 | — | 依 `hardware/robot_v1/reports/parts_bom.md` 備料、試印關鍵件、秤重、確認孔位與馬達轉向（`hardware/v2_backlog.md` #3、#4） | 實測密度回填 | 列印與備料完成；秤重、回填尚未做 |
-| 2. 單顆馬達台架測試 | `actuator_bench/` | 量測反應延遲、追隨能力、受力偏移、回讀電流，和模擬的馬達模型（kp、kd、延遲範圍 0–40 ms）比對 | 落在訓練的隨機化範圍內；否則回到 `control/sim2real` 微調 | 未做 |
-| 3. 組裝與校正 | `calibration/` | 零點、轉向（`SERVO_MAP`）、IMU 軸向；量總重與重心；站姿和模擬比對 | 校正檔 | 已組裝；校正數據尚未記錄到專案中 |
-| 4. 控制程式 | `runtime/` | 在板上執行 student v5（輸出和 PyTorch 完全相同）、50 Hz 控制迴圈、開機站起、安全停止 | 迴圈延遲 < 40 ms | 已能在芒果磚上執行；程式尚未放進專案 |
-| 5. 懸吊測試 | `field_tests/` | 吊起來、腳不著地，確認方向與步態；再加安全繩放到地上 | 方向正確、不抖動 | — |
-| 6. 平地行走 | `field_tests/` | 正式走路，和模擬比較速度、直線度、步頻、馬達負載與溫度 | 直線走完 2 m | 最多約 8 步（受問題 1、2 限制） |
-| 7. 進階測試 | `field_tests/` | 凹凸地面、推擠、長時間溫升 | — | 未做 |
+| 步驟 | 子資料夾 | 內容 | 通過條件 |
+|---|---|---|---|
+| 1. 採購與試印 | — | 依 `hardware/robot_v1/reports/parts_bom.md` 備料、試印關鍵件、秤重、確認孔位與馬達轉向（`docs/backlog.md` #3、#4） | 實測密度回填 |
+| 2. 單顆馬達台架測試 | [`actuator_bench/`](actuator_bench/README.md) | 量測反應延遲（要求 ≤ 40 ms，`docs/decisions.md` #25）、追隨能力、受力偏移、回讀電流，和模擬的馬達模型（kp、kd、延遲範圍 0–40 ms）比對 | 落在訓練的隨機化範圍內；否則回到 `control/sim2real` 微調 |
+| 3. 組裝與校正 | `calibration/` | 零點、轉向、IMU 軸向；量總重與重心；站姿和模擬比對 | 校正檔 `verified: true` |
+| 4. 控制程式 | `export/`、`firmware/`、`host/` | 在板上執行 student v2ft 或 v2slow（int8）、50 Hz 控制迴圈、**站立用固定站姿、行走才交給模型**（`docs/decisions.md` #24）、安全停止 | 板上推論和 PC 一致；讀取＋推論＋寫入 < 20 ms |
+| 5. 懸吊測試 | [`field_tests/`](field_tests/README.md) | 吊起來、腳不著地，確認方向與步態；再加安全繩放到地上 | 方向正確、不抖動 |
+| 6. 平地行走 | `field_tests/` | 正式走路，和模擬比較速度、直線度、步頻、馬達負載與溫度 | 直線走完 2 m |
+| 7. 進階測試 | `field_tests/` | 凹凸地面、推擠、長時間溫升 | — |
 
-步驟 2 之前的模擬準備（馬達負載分析、`stress_v3`）在 [`evaluation/`](../evaluation/README.md)。產出預定放在 `outputs/robot_v<N>/deploy/`。
+步驟 2 之前的模擬準備（馬達負載分析、`stress_v3`）在 [`evaluation/`](../evaluation/README.md)。產出放在 `outputs/robot_v<N>/deploy/`（匯出、韌體建置、實機 session 紀錄）。
+
+## 整理紀錄
+
+- 2026-11-25：新增 `field_tests/`（`hanging_test` 從 `host/` 移入，取代 `demo_hanging.ps1`）；`jog_analyze.py` 從 `host/` 移到 `actuator_bench/`；更新校正狀態與供電。
+
+## 在另一台電腦上測實機
+
+`git pull` 後就有燒錄用的 `.uf2`，不需要 Isaac、工具鏈或交接包。環境準備、燒錄與操作見 [`OPERATION.md`](OPERATION.md)。
+
+測試時可以同時開檢視器看 IMU 姿態與關節（`.venv_fw\Scripts\python.exe deploy\viewer\serve.py`，勾「跟隨最新資料」，見 [`viewer/`](viewer/README.md)）。
+測完把 `outputs/robot_v3/deploy/sessions/<時間>/` commit、push（白名單內），觀察與結論寫進 `test_log.md`。

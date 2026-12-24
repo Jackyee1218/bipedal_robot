@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import torch
 
+from simulation.gait_quality import GaitQualityTracker, aggregate_quality
 from simulation.rollout import aggregate, binned, make_push, run_first_episodes, torque_stats
 
 from .config import EvalCfg
@@ -17,7 +18,10 @@ from .config import EvalCfg
 def evaluate_agent(env, agent, cfg: EvalCfg, push: bool = True) -> tuple[dict, dict]:
     """Returns (stats, per-episode tensors of the nominal run)."""
     torch.manual_seed(cfg.seed)
-    ep = run_first_episodes(env, agent, torque_every=5)
+    tracker = GaitQualityTracker(env) if cfg.gait_quality else None
+    ep = run_first_episodes(env, agent, torque_every=5, frame_cb=tracker.update if tracker else None)
+    if tracker is not None:
+        ep.update(tracker.summary())
     lo, hi = env.cfg.cmd_vx_range
     flo, fhi = env.cfg.gait_freq_range
     ok = ep["fell"] < 0.5
@@ -43,6 +47,8 @@ def evaluate_agent(env, agent, cfg: EvalCfg, push: bool = True) -> tuple[dict, d
         "torque_Nm": torque_stats(ep, env.rb.ACTION_JOINT_NAMES),
         "reward_terms_mean": {k[4:]: round(float(v.mean()), 4) for k, v in ep.items() if k.startswith("rew_")},
     }
+    if tracker is not None:
+        stats["gait_quality"] = aggregate_quality(ep)
     stats["nominal"]["passes_rule_based_gate"] = stats["nominal"]["success_rate"] >= 0.70
     if push:
         ep_push = run_first_episodes(env, agent, push=make_push(cfg.push_speed, list(cfg.push_times_s)))

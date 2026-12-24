@@ -1,0 +1,127 @@
+1797324716.547 >> ALIGN
+1797324716.612 ALIGN aligned=1 bad_joint=none
+1797324717.610 >> INIT
+1797324717.737 ACK INIT
+1797324718.611 >> STATUS
+1797324718.673 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6383 bus_us=6351 ctl_us=5 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324718.674 POSE left_hip_roll=1283/-3.2deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3016/-5.1deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2039/7.9deg tail_pitch=5313/-65.2deg
+1797324718.674 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324718.676 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324719.671 >> STATUS
+1797324719.733 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6380 bus_us=6351 ctl_us=3 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324719.734 POSE left_hip_roll=1284/-3.1deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3020/-4.7deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2039/7.9deg tail_pitch=5313/-65.2deg
+1797324719.734 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324719.734 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324720.733 >> STATUS
+1797324720.796 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6380 bus_us=6351 ctl_us=3 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324720.796 POSE left_hip_roll=1299/-1.8deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324720.796 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324720.796 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324721.790 >> STATUS
+1797324721.854 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6382 bus_us=6351 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324721.854 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324721.854 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324721.854 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324722.855 >> STATUS
+1797324722.916 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6350 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324722.916 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324722.916 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324722.916 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324723.910 >> STATUS
+1797324723.972 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6384 bus_us=6353 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324723.972 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324723.972 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324723.972 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324724.967 >> STATUS
+1797324725.029 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6381 bus_us=6352 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324725.029 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3908/-5.2deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324725.029 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324725.029 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324725.968 >> STATUS
+1797324726.032 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6384 bus_us=6351 ctl_us=4 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324726.032 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3908/-5.2deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324726.032 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324726.032 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324727.023 >> STATUS
+1797324727.085 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6375 bus_us=6351 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324727.085 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3909/-5.1deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324727.085 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324727.085 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324728.028 >> STATUS
+1797324728.090 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6383 bus_us=6350 ctl_us=3 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324728.090 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3909/-5.1deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324728.090 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324728.090 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324729.084 >> STATUS
+1797324729.144 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6350 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324729.144 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3909/-5.1deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324729.144 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324729.144 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324730.135 >> STATUS
+1797324730.196 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6351 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324730.196 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3909/-5.1deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324730.197 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324730.197 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324731.193 >> STATUS
+1797324731.256 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6375 bus_us=6351 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324731.256 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3909/-5.1deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324731.256 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324731.256 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324732.253 >> STATUS
+1797324732.315 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6377 bus_us=6351 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324732.315 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=777/-4.2deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3909/-5.1deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324732.315 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324732.315 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324733.307 >> STATUS
+1797324733.371 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6384 bus_us=6351 ctl_us=3 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324733.371 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324733.371 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324733.371 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324734.371 >> STATUS
+1797324734.432 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6381 bus_us=6351 ctl_us=5 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324734.432 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324734.432 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324734.432 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324735.421 >> STATUS
+1797324735.484 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6373 bus_us=6351 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324735.484 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324735.484 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324735.484 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324736.477 >> STATUS
+1797324736.539 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6350 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324736.539 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324736.539 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324736.539 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324737.534 >> STATUS
+1797324737.596 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6350 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324737.596 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324737.596 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324737.596 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324738.536 >> STATUS
+1797324738.598 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6376 bus_us=6351 ctl_us=3 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324738.598 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324738.598 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324738.598 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324739.594 >> STATUS
+1797324739.655 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6350 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324739.655 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324739.655 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324739.655 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324740.647 >> STATUS
+1797324740.710 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6379 bus_us=6352 ctl_us=2 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324740.710 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324740.710 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324740.710 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324741.706 >> STATUS
+1797324741.769 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6374 bus_us=6352 ctl_us=1 bus_fail=0 vmin=7.5 tmax=28 policy=int8
+1797324741.769 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324741.769 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324741.769 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324742.770 >> STATUS
+1797324742.829 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=0 sync_read=1 aligned=1 loop_us=6382 bus_us=6352 ctl_us=3 bus_fail=0 vmin=7.6 tmax=28 policy=int8
+1797324742.829 POSE left_hip_roll=1301/-1.6deg left_hip_pitch=778/-4.3deg left_knee=698/4.7deg left_ankle_pitch=1193/-0.8deg right_hip_roll=3059/-1.3deg right_hip_pitch=3907/-5.3deg right_knee=412/9.0deg right_ankle_pitch=575/0.3deg tail_yaw=2042/7.6deg tail_pitch=5313/-65.2deg
+1797324742.829 MODEL student_v3swing_20261215_123828 vx=0..0.055 freq=0.90..1.10 clearance<=0.000 build=20261215_145337 playback=1
+1797324742.829 IMU gravity=0.000 0.000 -1.000 heading_deg=0.0
+1797324743.827 >> STOP
+1797324743.889 ACK STOP
+1797324744.329 ## RESULT stopped: INIT did not reach STAND in 25 s

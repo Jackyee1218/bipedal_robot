@@ -17,7 +17,7 @@
 | 7. 互動圖 | `.venv_cad\Scripts\python.exe hardware\generator\build_viewer.py --version 1` | CAD | `robot_v1/viewer.html`（本機直接開）＋ `outputs/robot_v1/hardware/viewer/`（發佈 Artifact 用） |
 
 輸出中文時，CAD 環境要先設定 `set PYTHONIOENCODING=utf-8`（PowerShell：`$env:PYTHONIOENCODING="utf-8"`）。
-CAD 環境的建立方式見根目錄 `CLAUDE.md`「工作準則」（uv 裝在 `tools/bin/`，環境在 `.venv_cad/`）。
+CAD 環境的建立方式見根目錄 `AGENTS.md`「工作準則」（uv 裝在 `tools/bin/`，環境在 `.venv_cad/`）。
 
 ## 檔案
 
@@ -28,6 +28,10 @@ CAD 環境的建立方式見根目錄 `CLAUDE.md`「工作準則」（uv 裝在 
 | `build_parts.py` | 匯出列印檔與每個連桿的外觀 mesh、計算質量性質、關節干涉掃描 |
 | `build_urdf.py` | 產生 URDF：外觀用 mesh、碰撞用 box／cylinder、慣量取自 CAD |
 | `check_static.py` | 離線檢查：站姿（重心在腳掌上方）、靜態扭矩、步長與抬腳高度、尾巴造成的重心側移 |
+| `foot_variants.py` | 腳掌位置方案的比較圖（正前方、俯視）→ `robot_v<N>/foot_variants.html`（v3 起） |
+| `tail_mass_study.py` | 腳掌外移 × 尾端加重的組合，各自重跑 `check_static.py`（暫存複本，不改版本資料夾）→ `robot_v<N>/reports/tail_mass_study.md` |
+| `lean_study.py` | 沒有踝 roll 時的側向平衡研究：軀幹側傾（兩腳髖 roll = −軀幹 roll，兩腿長度差 = 髖距 × sin φ）× 尾巴 yaw 的單腳支撐重心裕度，以及相同裕度下 tail_yaw、hip_roll、膝的峰值速度（含擺動側髖抬高、抬腳曲線）→ `robot_v<N>/reports/lean_study.{md,json}` |
+| `check_cable.py` | 腿部馬達線長檢查（2026-11-18，robot v2 的起因）：每顆馬達兩個插座的位置，掃描關節範圍，求各接線順序每一段的最壞直線距離；`--thigh`、`--shin` 試算、`--sweep` 列表、`--chain` 驗證 params `wiring` 的整條匯流排（含尾巴與控制板，並選出每顆馬達進出線的插座）。純 Python，不需 CAD |
 | （`simulation/robot_assets/convert_usd.py`） | URDF → USD（Isaac Lab `UrdfConverter`），2026-10-15 移到模擬那一側 |
 | （`simulation/robot_assets/check_sim.py`） | 模擬檢查：10 個關節的正方向、5 秒站立、截圖 |
 | `build_viewer.py`、`viewer_template.html` | 互動 3D 圖（three.js）：可調關節、即時重心與支撐面、檢查報表 |

@@ -9,6 +9,7 @@
 | `biped_env_cfg.py` | 所有參數：`BipedWalkEnvCfg`、獎勵權重 `RewardWeightsCfg`、隨機化 `DomainRandCfg`、步態變化 `GaitVariationCfg` |
 | `terrain.py` | 地形產生：`graded_bumps`（分級凸起，`control/sim2real`）、`x_profile`（沿前進方向的斜坡／台階，`evaluation/generalization`） |
 | `scenarios.py` | 具名、帶版本的場景（訓練與驗收用 `SCENARIOS`，壓力測試用 `STRESS_V1`）與 `apply_scenario()` |
+| `stick_commands.py` | 隨機搖桿指令（連點、長推、左右、停下後再推），規則同 `deploy/stick_sim/` 的模式 4；由 `gait_var.stick` 開啟，預設關閉 |
 
 ## 和實驗一的差異
 
@@ -76,7 +77,7 @@
 
 **步態變化**（`gait_var`，2026-10-06）：每 3–6 秒重新抽一次指令（速度、步頻、離地高度），含原地踏步（`zero_speed_prob`）與站立（`stand_prob`，步頻 0、時鐘停止）；開啟時步態時鐘改為積分（相位 += f·dt），換頻率時不跳相位。
 
-**新增獎勵項**（預設權重 0，不影響 `flat_pipeline`）：`lateral_vel_avg`（側向速度經 τ = 1 s 低通後平方，取代看不到的側向位置懲罰；sim2real 第五輪 −300）、`clearance`（擺動腳最高點與離地高度指令的差）。
+**新增獎勵項**（預設權重 0，不影響 `flat_pipeline`）：`lateral_vel_avg`（側向速度經 τ = 1 s 低通後平方，取代看不到的側向位置懲罰；sim2real 第五輪 −300）、`clearance`（擺動腳最高點與離地高度指令的差）。robot v3 sim2real 第 5 輪（2026-12-15）再加兩項（只在有權重時計算）：`swing_height`（時鐘排定的擺動期間，每幀比較腳高與 `swing_height_target`·sin(πs) 的高斯分數；按幀計分，多踏步不加分，取代按著地加總會被碎步鑽漏洞的 `clearance`）、`cp_margin`（單腳支撐時捕捉點在支撐腳內緣內側不到 `cp_margin_target` 的距離，定義同 `gait_quality` 的抬腳瞬間裕度）。
 
 **場景**（`scenarios.py`）：具名、帶版本的設定組合。**被正式 run 用過的場景不可修改，要改就新增 `_v2`**（使用者 2026-10-06 規則）。
 
@@ -94,3 +95,19 @@
 | `probe:<欄位>` | 只開一個中等範圍的項目（診斷用，不是訓練場景） |
 | `stress_v2/<條件>` | 04 壓力測試 v2（2026-10-09）：重做 v1 的斜坡與台階（加平地對照），跌倒高度改以腳下地面為基準 |
 | `stress_v1/<條件>` | 04 壓力測試（2026-10-09）：56 個條件，一次只改一個因素（延遲、凸起、斜坡、台階、摩擦、馬達、質量、推擠、IMU、指令），其餘同 `flat_v1`；只用於評估，已凍結。說明見 [`evaluation/generalization/README.md`](../../evaluation/generalization/README.md) |
+
+**g2r 新增（2026-12-18，`docs/decisions.md` #44，預設關閉；改完後 `flat_fast_v3` 的 g2c 評估 `regress_g2r` 與原紀錄 IDENTICAL）**：
+- `init_pose_offset`／`init_pose_mix`／`init_root_dz`：重置時從「預設站姿＋mix × 偏移」起步，mix 每個 episode 在範圍內隨機；上一次動作從「偏移 ÷ 0.25」開始（和韌體進 WALK 時一樣），機身高度依 mix 線性降低。
+- `dr.joint_offset_pitch`：髖 pitch、膝、踝的伺服零點誤差，每個 episode、每個關節在範圍內均勻取值，帶正負號；可和 `joint_offset` 疊加。
+- 獎勵 `pitch_excess`：機身前後傾超過 `pitch_free`（預設 2°）的部分。
+- 場景：
+  - `dr_gait_fast_train_v6`：訓練用。實測質量配置（尾端 22–34 g、底座重心 −16～0 mm，全身重心在踝前 4–20 mm），pitch 零點 ±3°，從預設站姿到直立蹲之間隨機起步。
+  - `flat_fast_v4`：實測標稱配置，從直立蹲起步；`flat_fast_v4_default` 同條件但從預設站姿起步。
+  - `slippery_fast_v4`：同 `flat_fast_v4`，摩擦 0.18–0.22。
+  - 轉向（2026-12-22，`decisions.md` #45）：`dr_turn_fast_train_v1`（訓練，＝`dr_gait_fast_train_v6`＋行進中改變目標方向、三成原地踏步）、`flat_turn_fast_v1`（＝`flat_fast_v4`）、`dr_turn_fast_v1`（＝`dr_fast_v5`），方向誤差輸入都限制在 ±0.5 rad。相關設定 `heading_error_clip`、`heading_step_prob`、`heading_step_range` 與獎勵 `heading_progress` 預設關閉，舊場景評估 IDENTICAL。
+  - 搖桿（2026-12-23，`decisions.md` #48）：`dr_stick_fast_train_v1`（訓練，＝`dr_turn_fast_train_v1`＋七成隨機搖桿、IMU 歪 0–4°、摩擦 0.15–1.2）、`flat_stick_fast_v1`、`dr_stick_fast_v1`（評估，全部聽搖桿）。
+  - 轉向時的出力（2026-12-23，g2t3／g2t4）：獎勵 `yaw_rate_excess`、`effort_peak`，設定 `yaw_rate_free`、`effort_peak_free`、`heading_progress_cap`、`turn_cost_min_error`，預設都關閉。
+  - 搖桿訓練（2026-12-24，g2t6–g2t8）：獎勵 `vx_avg_error`（1 秒平均的速度誤差）、`heading_error_abs`（卡在差一點的角度時持續扣分），設定 `effort_peak_friction_gain`（總扭矩上限隨摩擦放寬），預設都關閉。
+  - `dr_fast_v5`：中等隨機化評估，含新的質量配置、零點與起步。
+
+  起步站姿的選定見 `outputs/robot_v3/control/sim2real/g2/start_pose/README.md`。

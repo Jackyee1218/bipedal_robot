@@ -104,6 +104,10 @@ def main():
     if diff > 1e-4:
         raise RuntimeError("PPO actor does not reproduce the BC checkpoint")
     del bc
+    if cfg.ppo.init_std is not None:  # exploration std of the loaded actor (the BC checkpoint stores ActorCfg.init_std)
+        with torch.no_grad():
+            actor.distribution.std_param.fill_(cfg.ppo.init_std)
+        print(f"[ppo] exploration std set to {cfg.ppo.init_std}", flush=True)
 
     t0 = time.time()
     warm = min(p.critic_warmup_iters, total)

@@ -1,0 +1,4 @@
+STATUS BIPED_V2_RUNTIME 0.2 state=FAULT fault=VOLTAGE joint=-1 torque=0 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8051 bus_us=6370 ctl_us=2 bus_fail=0 vmin=7.5 tmax=32 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_182056 playback=0
+IMU gravity=0.024 -0.146 -0.989 heading_deg=7.7
+XBOX ready=1 pairing=0 connected=1 input=0 owner=0 vx=0.080 freq=1.50 armed=1 countdown=0

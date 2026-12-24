@@ -1,0 +1,15 @@
+{
+  "teacher": "outputs/robot_v3/control/sim2real/g2/teacher_g2t2_20261222_215149/model_800.pt",
+  "rounds": 120,
+  "final": {
+    "round": 119,
+    "beta": 0.0,
+    "buffer": 4000000,
+    "val_mse": 0.0008091766503639519,
+    "falls": 5,
+    "episodes_ended": 3807,
+    "train_loss_last": 0.0008079421240836382,
+    "time_s": 1181.8
+  },
+  "wall_time_s": 1181.8
+}

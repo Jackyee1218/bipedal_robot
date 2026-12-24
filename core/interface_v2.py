@@ -15,7 +15,8 @@ all float32, SI units, no normalisation (policies normalise their own inputs). J
     50       terrain_amp        1     bump amplitude of the current tile [m]
     51       base_height        1     base CoM height above the spawn origin [m]
     52       foot_contact       2     left / right foot in contact [0/1]
-    54       clearance_cmd      1     commanded swing-foot apex height [m] (0 when gait_var.clearance_range is off)
+    54       clearance_cmd      1     commanded swing-foot apex height [m] (0 when gait_var.clearance_range is off,
+                                     also with a fixed clearance_target: a reward target, not an input)
     -> 14 + 3J + 11 = 55
 
     The v1 part is the *true* state (no observation noise, no heading bias). Because the first 44 entries are exactly
@@ -33,7 +34,7 @@ all float32, SI units, no normalisation (policies normalise their own inputs). J
     9+J   joint_vel          J     servo velocities [rad/s]
     9+2J  last_action        J     previous normalised action [-]
     9+3J  gait_phase         2     (sin, cos) of the gait clock [-]
-    11+3J clearance_cmd      1     commanded swing-foot apex height [m]
+    11+3J clearance_cmd      1     commanded swing-foot apex height [m] (same rule as the teacher entry 54)
     -> frame 12 + 3J = 42, student 5 x 42 = 210
 
     = the v1 observation without ``base_lin_vel`` (not measurable on the real robot), with the scenario's

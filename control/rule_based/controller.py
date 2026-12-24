@@ -21,6 +21,11 @@ Method (batched over environments, canonical frame x forward / y left / z up):
 6. Tail (experiment 2, only if the robot has ``tail_yaw`` / ``tail_pitch``): tail yaw follows the sway
    waveform toward the stance side (moves the whole-body CoM over the stance foot) plus a roll posture
    term; tail pitch holds an offset plus an optional pitch posture term.
+7. Torso lean with flat soles (robot v3, ``lean_amp``; off by default): the torso rolls toward the stance side.
+   Sole roll = torso roll + hip roll, so both hip rolls get +lean (both legs vertical) and the leg lengths
+   differ by hip_spacing * sin(lean): the stance-side hip drops and the swing-side hip rises by half of it each.
+   The stance roll posture servo tracks the planned roll; the swing leg keeps compensating the measured roll.
+   (A hip roll sway alone, ``sway_amp``, is a parallelogram that tilts both soles onto their edges.)
 
 Ported from ``archive/exp1_reference/rule_based/controller.py``; the joint vector is the robot's ``ACTION_JOINT_NAMES``.
 """
@@ -72,6 +77,7 @@ class RuleBasedBipedController:
         self.leg_phase_offset = torch.tensor([0.0, 0.5], device=self.device)
         # lever arm hip roll axis -> sole, used to turn lateral foot offsets into hip roll angles
         self.roll_lever = float(-rb.HIP_ROLL_TO_PITCH[2] + self.cfg.gait.stance_leg_length + rb.ANKLE_HEIGHT)
+        self.half_spacing = float(rb.HIP_LATERAL_OFFSET)  # half the distance between the hip roll axes
 
         z = lambda: torch.zeros(num_envs, device=self.device)  # noqa: E731
         self.p: dict[str, torch.Tensor] = {k: z() for k in GaitParams.__dataclass_fields__}
@@ -160,8 +166,20 @@ class RuleBasedBipedController:
         trail = (-x / c.max_step_x).clamp(0.0, 1.0) * p["stance_extend"].unsqueeze(1)
         r_leg = r_st + (self.ik.r_max - r_st).clamp_min(0.0) * trail
         hip_h = torch.sqrt((r_leg * r_leg - x * x).clamp_min(1e-6)).min(1, keepdim=True).values
-        lift = (ramp * p["lift_height"]).unsqueeze(1) * torch.sin(math.pi * s_sw) * in_swing
-        z = -(hip_h - lift)
+        b = p["lift_shape"].clamp(0.0, 1.0).unsqueeze(1)
+        prof = (1 - b) * torch.sin(math.pi * s_sw) + b * (1 - torch.cos(2 * math.pi * s_sw)) / 2
+        lift = (ramp * p["lift_height"]).unsqueeze(1) * prof * in_swing
+
+        # torso lean toward the stance side (planned torso roll roll_des, + = leaning right): during the right leg's
+        # swing (lean_s > 0) the torso leans left. Hip heights in the gravity frame: hip_h + side * (W/2) sin(roll_des)
+        # (leaning right raises the left hip); the legs stay vertical, so each leg's length follows its hip.
+        phi_c = 0.5 + p["swing_start"] + p["swing_frac"] / 2  # middle of the right leg's swing
+        lean_s = torch.cos(2 * math.pi * (phase - phi_c + p["lean_lead"]))
+        lean_s = torch.sign(lean_s) * lean_s.abs().pow(p["lean_shape"].clamp(0.1, 2.0))
+        lean = ramp * p["lean_amp"] * lean_s
+        roll_des = -lean
+        hip_leg = hip_h + self.side_sign * self.half_spacing * torch.sin(roll_des).unsqueeze(1)
+        z = -(hip_leg - lift)
 
         # swing legs place the foot in the gravity frame: rotate by the measured pitch into the pelvis frame
         th = (pitch.unsqueeze(1) * p["swing_tilt_comp"].unsqueeze(1)) * in_swing
@@ -174,7 +192,6 @@ class RuleBasedBipedController:
         ankle = ankle + (p["k_pitch_ankle"] * pitch).unsqueeze(1) * stance
 
         # --- frontal plane: canonical hip roll (+ = foot moves left)
-        phi_c = 0.5 + p["swing_start"] + p["swing_frac"] / 2  # middle of the right leg's swing
         sway = torch.cos(2 * math.pi * (phase - phi_c + p["sway_lead"]))  # +1: shift the pelvis left
         sway = torch.sign(sway) * sway.abs().pow(p["sway_shape"].clamp(0.1, 2.0))
         roll_q = (-(ramp * p["sway_amp"] * sway)).unsqueeze(1).expand(-1, 2).clone()
@@ -183,7 +200,11 @@ class RuleBasedBipedController:
         dy = (p["k_vy_place"] * (v[:, 1] - vy_des)).clamp(-c.max_place_y, c.max_place_y)
         roll_q = roll_q + (dy / self.roll_lever).unsqueeze(1) * in_swing
         roll_q = roll_q - (roll * p["swing_tilt_comp"]).unsqueeze(1) * in_swing
-        roll_q = roll_q + (p["k_roll_hip"] * roll).unsqueeze(1) * stance
+        # lean: stance legs set the torso roll (+lean keeps the flat sole's leg vertical); swing legs get the planned part
+        # the measured-roll compensation above does not already provide
+        comp = p["swing_tilt_comp"].unsqueeze(1)
+        roll_q = roll_q + lean.unsqueeze(1) * torch.where(in_swing, 1.0 - comp, torch.ones_like(comp))
+        roll_q = roll_q + (p["k_roll_hip"] * (roll - roll_des)).unsqueeze(1) * stance
 
         # --- assemble canonical angles [N, 2, 4] -> joint targets in ACTION_JOINT_NAMES order
         canon = torch.stack((roll_q, hip, knee, ankle), dim=-1)
@@ -202,5 +223,5 @@ class RuleBasedBipedController:
 
         self.debug = {"phase": phase, "freq": f, "ramp": ramp, "in_swing": in_swing, "reach_err": reach_err,
                       "x": x, "z": z, "hip_h": hip_h[:, 0],
-                      "pitch": pitch, "roll": roll, "lat_est": self.lat_est, "sway": sway}
+                      "pitch": pitch, "roll": roll, "lat_est": self.lat_est, "sway": sway, "roll_des": roll_des}
         return itf.joint_targets_to_action(q, self.q_default)

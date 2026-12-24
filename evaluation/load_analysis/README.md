@@ -40,13 +40,42 @@ tools\isaacpy.cmd evaluation\load_analysis\run_load.py --out outputs\robot_v1\ev
 **結論**
 
 1. **走路時的發熱有餘裕，但不大**：各關節 RMS 都在額定的 50–70%，最吃力的是 **hip pitch**（支撐期持續約 0.25 N·m，接近額定 0.294）。
-   機器人如果比設計重 50%，hip pitch 的 RMS 到 79%、三分之一的時間超過額定，長時間行走可能過熱。**實機的總重要控制在設計值（0.69 kg）附近**，列印件秤重（`hardware/v2_backlog.md` #3）很重要。
+   機器人如果比設計重 50%，hip pitch 的 RMS 到 79%、三分之一的時間超過額定，長時間行走可能過熱。**實機的總重要控制在設計值（0.69 kg）附近**，列印件秤重（`docs/backlog.md` #3）很重要。
 2. **峰值來自著地衝擊**：knee 與 ankle 在每次著地有 0.3–0.5 N·m、不到 0.05 s 的尖峰（見時序圖），平地 p99 約 0.4–0.5 N·m，不到堵轉的一半；短時間尖峰對伺服沒有問題。
 3. **電源規格**：整機平均約 3 A、p99 約 4.5–5 A、最大 8.8 A（凹凸地面）。估計方式偏保守（每顆都算 0.18 A 空載電流）。
    建議 **2S 鋰電、可持續放電 ≥ 10 A**（例如 1000 mAh 25C 以上），伺服直接接電池；配線與接頭按 10 A 峰值設計。約 3 A 平均時 1000 mAh 可走約 15–20 分鐘。
 4. **新發現：站立時雙腳可能卡住**：128 台站立的機器人中有 7 台（5%）的右 hip roll **整段 20 秒都頂在 0.8 N·m 上限**。原因是兩腳腳掌互相卡住
    （兩腳 foot body 間距只有 48 mm，正常 64 mm；hip roll 往內轉 0.09 rad 後推不回來），起因是初始關節角的隨機誤差。走路時會在第一步分開，只有站著不動時才會卡住。
-   實機上如果發生，**該伺服會持續堵轉發熱**。對策：開機站起的程序要把雙腳放在正確的寬度；v2 加大兩腳間距（`v2_backlog` #1，已列）。
+   實機上如果發生，**該伺服會持續堵轉發熱**。對策：開機站起的程序要把雙腳放在正確的寬度；之後的版本加大兩腳間距（`docs/backlog.md` #1，v2 尚未處理）。
 
 **限制**：模擬的扭矩來自 PD 模型（kp 8、kd 0.3），真實伺服的內部控制器更硬，著地尖峰可能更大；電流是由扭矩線性估計。
 這些數字要在實機台架測試時用伺服回讀的電流與負載校正。
+
+## 負載分析 robot v2（2026-11-19）
+
+- 對象 student v2ft，情境同 `CASES_V1`。`run_load.py` 2026-11-19 新增 `--agent`（不填時仍是 v1 student v5），報告標題與模型路徑取自它：
+  ```
+  set CUSTOM_BIPED_VERSION=2
+  tools\isaacpy.cmd evaluation\load_analysis\run_load.py --out outputs\robot_v2\evaluation\load_analysis\load_v1_20261119 --stage stats --agent student:<student.pt>
+  ```
+- 結果與 v1 對照：[`docs/results.md`](../../docs/results.md)「v2 泛化、壓力測試與馬達負載」。走路時 knee、ankle 變輕、hip pitch 約重 10%（最高指令 RMS 82%），整機電流同級（平均約 3.1 A、最大 7.4 A）。
+- **站立時兩腳互頂**（128 台全部）：左 hip roll 持續 0.41 N·m（額定 141%）。實機改用固定站姿，要走時才交給模型（`docs/decisions.md` #24）。
+
+| 檔案 | 內容 |
+|---|---|
+| `stand_handover.py` | 部署檢查：固定站姿（action 0）站 `--stand_s` 秒，再給隨機行走指令交給模型走 `--walk_s` 秒；印出站立時的扭矩、腳距與交接後的成功率 |
+
+```
+set CUSTOM_BIPED_VERSION=2
+tools\isaacpy.cmd evaluation\load_analysis\stand_handover.py --agent student:<student.pt> --scenario flat_v1
+```
+結果（2026-11-19，128 台）：`flat_v1` 與 `dr_v1` 都是站立 0 跌倒、交接後 100%／0%，站立時 hip roll RMS 0.06–0.09 N·m、腳距 p50 59–60 mm。
+
+## 負載分析 v2 案例：慢步態（2026-11-23）
+
+- `cases.py` 新增 `CASES_V2`（0.05 m/s，步頻 1.6／1.2／1.0／0.8 Hz，平地與 `dr_v1`）；`run_load.py` 用 `--cases v2` 選擇（預設 v1，舊結果不受影響）。
+  ```
+  tools\isaacpy.cmd evaluation\load_analysis\run_load.py --cases v2 --out outputs\robot_v2\evaluation\load_analysis\load_v2_20261123 --stage stats --agent student:<student.pt>
+  ```
+- 結果：膝、髖 pitch 速度 p95 與整機電流幾乎不隨步頻改變，見 [`docs/results.md`](../../docs/results.md)「v2 慢步態評估」。
+- `CASES_V3`（2026-11-23）：慢場景（`flat_slow_v1`、`dr_slow_v1`，伺服速度上限 5.2 rad/s），比較 student v2slow 與 v2ft：`--cases v3`，輸出 `load_v3_{v2slow,v2ft}_20261123`。

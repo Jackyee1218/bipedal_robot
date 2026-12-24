@@ -1,6 +1,6 @@
 """Observation / action contract shared by the rule-based controller and every learned policy.
 
-This is the single source of truth for the interface (see project CLAUDE.md, 跨流程介面契約).
+This is the single source of truth for the interface (see project AGENTS.md, 跨流程介面契約).
 Everything here is robot-agnostic; robot-specific numbers come from ``core/robots/<robot>.py``.
 Experiment 2 copy of ``archive/exp1_reference/shared/interface.py``: same structure and order rules; the joint block covers
 the robot's ``ACTION_JOINT_NAMES`` (legs, then any other actuated joints such as the tail).

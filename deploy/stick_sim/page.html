@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>搖桿操控模擬</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#eef0ef;--panel:#fff;--ink:#1c2422;--dim:#5d6965;--line:#d3d9d6;--target:#c77700;--robot:#0a6fb8;--bad:#b3261e;--ok:#1f7a4d}
+@media (prefers-color-scheme:dark){:root{--bg:#161a19;--panel:#202625;--ink:#e8edeb;--dim:#9aa6a2;--line:#38413e;--target:#f0a63a;--robot:#5bb4f0;--bad:#ff8a80;--ok:#6fd3a0}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;height:100vh;display:grid;grid-template-columns:minmax(0,1fr) 330px;background:var(--bg);color:var(--ink);font:15px/1.5 "Microsoft JhengHei UI","Noto Sans TC",sans-serif}
+#view{position:relative;min-height:260px}#view canvas{display:block;width:100%;height:100%}
+#say{position:absolute;left:16px;top:14px;right:16px;pointer-events:none}
+#state{font-size:26px;font-weight:700;line-height:1.25}#why{font-size:16px;color:var(--dim);max-width:44em}
+#cams{position:absolute;left:16px;bottom:14px;display:flex;gap:6px}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:14px 16px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+h2{font-size:14px;margin:0 0 6px;color:var(--dim);font-weight:600}
+button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer;text-align:left}
+#cams button,#reset{background:var(--panel)}button:hover{border-color:var(--ink)}button:focus-visible{outline:2px solid var(--robot);outline-offset:1px}
+button[aria-pressed=true]{border-color:var(--robot);box-shadow:inset 0 0 0 1px var(--robot)}
+#stick{width:190px;height:190px;display:block;margin:0 auto}
+.key{display:flex;justify-content:center;gap:14px;font-size:13px}.key i{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-variant-numeric:tabular-nums}dt{color:var(--dim)}dd{margin:0;text-align:right}
+ol{list-style:none;margin:0;padding:0;font-size:14px}ol li{padding:3px 0;border-top:1px solid var(--line)}ol time{color:var(--dim);margin-right:8px;font-variant-numeric:tabular-nums}
+.bad{color:var(--bad)}
+@media (max-width:760px){body{height:auto;grid-template-columns:1fr;grid-template-rows:58vh auto}aside{border-left:0;border-top:1px solid var(--line)}}
+</style></head><body>
+<main id="view"><div id="say"><div id="state">連線中…</div><div id="why"></div></div>
+<div id="cams"><button data-cam="fixed" aria-pressed="true">固定視角</button><button data-cam="follow">跟在機器人後面</button><button data-cam="top">正上方</button><button id="reset">重來</button></div></main>
+<aside>
+<section><h2>左搖桿</h2>前推：前進，從站著起步時 1 秒內慢慢加速<br>左右推住：一直轉，放開就停<br>往後推：先轉身，再往後面走<br>放開 1 秒：擺正站好</section>
+<section><canvas id="stick" width="380" height="380" aria-label="搖桿位置、目標方向與機器人方向"></canvas>
+<div class="key"><span><i style="background:var(--target)"></i>目標方向</span><span><i style="background:var(--robot)"></i>機器人方向</span></div></section>
+<section><dl><dt>出力（最近 1 秒最高）</dt><dd id="amps">–</dd><dt>離目標還差</dt><dd id="err">–</dd><dt>前進指令</dt><dd id="cmd">–</dd><dt>模擬速度</dt><dd id="rate">–</dd><dt>手把多久沒送新訊號</dt><dd id="age">–</dd></dl></section>
+<section><h2>按鍵</h2>A 站起來，再按一次倒數 3 秒開始踏步<br>B 回站姿　X 關扭矩（模擬中不會癱下）</section>
+<section><h2>發生了什麼</h2><ol id="log"></ol></section>
+</aside>
+<!--INLINE-->
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim(),D=Math.PI/180;
+const NAMES=["left_hip_roll","left_hip_pitch","left_knee","left_ankle_pitch","right_hip_roll","right_hip_pitch","right_knee","right_ankle_pitch","tail_yaw","tail_pitch"];
+let S=null,camMode="fixed",lastEid=-1;
+const R=window.__ROBOT__,P=window.__MESHES__,view=$("#view"),ren=new THREE.WebGLRenderer({antialias:true});
+ren.setPixelRatio(Math.min(devicePixelRatio||1,2));view.prepend(ren.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,10,20000);cam.up.set(0,0,1);
+scene.add(new THREE.HemisphereLight(0xffffff,0x8a9296,.8));const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(-300,-300,700);scene.add(sun);
+const mat=(c,r)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:.05}),M={print:mat(0xe9e6df,.75),servo:mat(0x33393b,.5),tpu:mat(0x5b6b66,.8),rod:mat(0x777f82,.4)};
+/* world -> "start" group: the direction the robot faced at the start is screen-up */
+const world=new THREE.Group();scene.add(world);
+const O={};for(const[k,v]of Object.entries(R.links))O[k]=new THREE.Vector3(...v.origin);
+const root=new THREE.Group();world.add(root);const L={base:new THREE.Group()},J={};root.add(L.base);
+for(const j of R.joints){const g=new THREE.Group();g.position.copy(O[j.child]).sub(O[j.parent]);L[j.parent].add(g);L[j.child]=g;J[j.name]={g,axis:new THREE.Vector3(...j.axis)}}
+const ld=new THREE.STLLoader(),buf=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
+for(const m of R.meshes)if(P[m.file]){const g=ld.parse(buf(P[m.file]));g.computeVertexNormals();L[m.link].add(new THREE.Mesh(g,M[m.kind]||M.print))}
+let grid;function theme(){scene.background=new THREE.Color(css("--bg"));if(grid)scene.remove(grid);grid=new THREE.GridHelper(8000,80,css("--dim"),css("--line"));grid.rotation.x=Math.PI/2;scene.add(grid);aT.material.color.set(css("--target"));aR.material.color.set(css("--robot"));trail.material.color.set(css("--robot"))}
+function arrow(z){const s=new THREE.Shape();[[95,-6],[190,-6],[190,-18],[232,0],[190,18],[190,6],[95,6]].forEach((p,i)=>i?s.lineTo(...p):s.moveTo(...p));const m=new THREE.Mesh(new THREE.ShapeGeometry(s),new THREE.MeshBasicMaterial({side:2}));m.position.z=z;scene.add(m);return m}
+const aT=arrow(1.5),aR=arrow(2),MAX=6000,pts=new Float32Array(MAX*3),tg=new THREE.BufferGeometry();tg.setAttribute("position",new THREE.BufferAttribute(pts,3));
+const trail=new THREE.Line(tg,new THREE.LineBasicMaterial());trail.frustumCulled=false;scene.add(trail);let nPts=0;theme();matchMedia("(prefers-color-scheme:dark)").addEventListener("change",theme);
+const look=new THREE.Vector3(0,0,90),eye=new THREE.Vector3(-900,0,620);
+function size(){const w=view.clientWidth,h=view.clientHeight;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}new ResizeObserver(size).observe(view);size();
+function pose(){if(!S)return;const c=Math.cos(-S.h0),s=Math.sin(-S.h0),x=1000*(S.pos[0]*c-S.pos[1]*s),y=1000*(S.pos[0]*s+S.pos[1]*c);
+ const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),-S.h0).multiply(new THREE.Quaternion(...S.quat));
+ root.position.set(x,y,1000*S.pos[2]);L.base.quaternion.copy(q);NAMES.forEach((n,i)=>J[n].g.quaternion.setFromAxisAngle(J[n].axis,S.q[i]));
+ aR.position.x=aT.position.x=x;aR.position.y=aT.position.y=y;aR.rotation.z=S.heading*D;aT.visible=S.target!==null;if(aT.visible)aT.rotation.z=S.target*D;
+ const k=nPts-1;if(nPts<MAX&&(k<0||Math.hypot(pts[3*k]-x,pts[3*k+1]-y)>4)){pts.set([x,y,1],3*nPts++);tg.setDrawRange(0,nPts);tg.attributes.position.needsUpdate=true}
+ const h=camMode==="follow"?S.heading*D:0,to=camMode==="top"?[x-1,y,1500]:[x-900*Math.cos(h),y-900*Math.sin(h),620];
+ eye.lerp(new THREE.Vector3(...to),.08);look.lerp(new THREE.Vector3(x,y,camMode==="top"?0:90),.12);cam.position.copy(eye);cam.lookAt(look)}
+function stick(){const c=$("#stick").getContext("2d"),r=150,o=190;c.clearRect(0,0,380,380);c.lineWidth=3;c.strokeStyle=css("--line");c.beginPath();c.arc(o,o,r,0,7);c.stroke();
+ const dz=.3;c.setLineDash([6,6]);c.beginPath();c.arc(o,o,r*dz,0,7);c.stroke();c.setLineDash([]);
+ const ray=(a,l,col,w)=>{const x=o-l*Math.sin(a*D),y=o-l*Math.cos(a*D);c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(o,o);c.lineTo(x,y);c.stroke()};
+ if(S.target!==null)ray(S.target,r+22,css("--target"),10);ray(S.heading,r-10,css("--robot"),7);
+ c.fillStyle=css("--ink");c.beginPath();c.arc(o+r*S.stick[0],o-r*S.stick[1],20,0,7);c.fill()}
+function text(){const s=S,t=$("#state"),w=$("#why");let a,b="";
+ if(!s.pad){a="找不到手把";b="接上 USB 線或配對後會自動出現。"}
+ else if(s.state===0){a="扭矩關閉";b=s.armed?"按 A 站起來。":"先放開搖桿和按鍵，手把才會開始作用。"}
+ else if(s.state===1){a="正在站起來"}
+ else if(s.state===2){a=s.count>0?`倒數 ${Math.ceil(s.count)}`:"站姿";b=s.count>0?"搖桿保持在中間。":s.armed?"按 A 倒數 3 秒後開始踏步。":"先放開搖桿，再按 A。"}
+ else if(s.state===3){const back=s.stick[1]<-.2&&-s.stick[1]>.6*Math.abs(s.stick[0]);
+  if(s.t_state<1){a="開始踏步";b="第一秒還不接受搖桿。"}
+  else if(s.turning){a=s.err>0?"原地左轉":"原地右轉";b=back?"先轉身，轉好後往後面走。放開搖桿就停止轉。":"放開搖桿就停止轉。"}
+  else if(s.cmd>0){a=Math.abs(s.err)>4?"邊走邊轉":"前進"}
+  else if(s.still){a="站著不動";b="推左搖桿就會再起步。"}
+  else{a="原地踏步";b="1 秒內沒有新動作就會站住。"}}
+ else{a="故障停機";b="按 X 清除，再按 A 站起來。"}
+ t.textContent=a;t.className=s.state===4?"bad":"";w.textContent=b}
+function show(){text();stick();$("#err").textContent=S.err===null?"–":`${Math.abs(S.err).toFixed(0)}°${Math.abs(S.err)<1?"":S.err>0?"（往左）":"（往右）"}`;
+ $("#amps").textContent=`${(S.amps||0).toFixed(2)} A`;$("#cmd").textContent=`${S.cmd.toFixed(2)} m/s`;$("#rate").textContent=`實際的 ${(100*(S.rate||0)).toFixed(0)}%`;$("#age").textContent=S.age>99999?"很久":`${(S.age/1000).toFixed(1)} 秒`;
+ if(S.eid!==lastEid){for(const e of S.events)if(e.id>lastEid&&/起點/.test(e.text)){nPts=0;tg.setDrawRange(0,0)}lastEid=S.eid;
+  $("#log").replaceChildren(...S.events.slice().reverse().map(e=>{const l=document.createElement("li"),m=document.createElement("time");m.textContent=e.t.toFixed(1)+" 秒";l.append(m,e.text);if(/中斷|故障|跌倒|斷線/.test(e.text))l.className="bad";return l}))}}
+$("#reset").onclick=()=>fetch("set?reset=1");
+$$("[data-cam]").forEach(b=>b.onclick=()=>{camMode=b.dataset.cam;$$("[data-cam]").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+const es=new EventSource("live");es.onmessage=e=>{const d=JSON.parse(e.data);if("t"in d)S=d};es.onerror=()=>{$("#state").textContent="模擬沒有在執行";$("#why").textContent=""};
+(function loop(){requestAnimationFrame(loop);if(S){pose();show()}ren.render(scene,cam)})();
+</script></body></html>

@@ -1,0 +1,15 @@
+{
+  "teacher": "outputs/robot_v3/control/sim2real/teacher_v3_20261214_224248/model_1499.pt",
+  "rounds": 120,
+  "final": {
+    "round": 119,
+    "beta": 0.0,
+    "buffer": 4000000,
+    "val_mse": 0.0017048121662810445,
+    "falls": 9,
+    "episodes_ended": 3551,
+    "train_loss_last": 0.0017144958255812526,
+    "time_s": 1238.0
+  },
+  "wall_time_s": 1238.0
+}

@@ -80,8 +80,10 @@ def main():
                       "teacher": args_cli.teacher, "git_commit": git_commit(env.rb.PROJECT_ROOT)})
     writer = SummaryWriter(str(out / "tb"))
 
-    buf_x = torch.zeros(c.buffer_steps, lay.student_dim, device=dev)
-    buf_y = torch.zeros(c.buffer_steps, env.num_legs, device=dev)
+    bdev = torch.device(dev if c.buffer_device == "env" else c.buffer_device)
+    pin = bdev.type == "cpu" and torch.device(dev).type == "cuda"
+    buf_x = torch.zeros(c.buffer_steps, lay.student_dim, device=bdev, pin_memory=pin)
+    buf_y = torch.zeros(c.buffer_steps, env.num_legs, device=bdev, pin_memory=pin)
     filled, head = 0, 0
     mirror = Mirror(env.rb, dev) if c.mirror_augment else None
     obs = env.reset()[0]
@@ -97,8 +99,8 @@ def main():
                 a_s = actor_mean(student, xs) if r > 0 else a_t
                 pairs = [(xs, a_t)] + ([(mirror.student(xs), mirror.actions(a_t))] if mirror is not None else [])
                 for px, py in pairs:
-                    idx = (torch.arange(n, device=dev) + head) % c.buffer_steps
-                    buf_x[idx], buf_y[idx] = px, py
+                    idx = (torch.arange(n, device=bdev) + head) % c.buffer_steps
+                    buf_x[idx], buf_y[idx] = px.to(bdev), py.to(bdev)
                     head = (head + n) % c.buffer_steps
                     filled = min(filled + n, c.buffer_steps)
                 act = torch.where(use_teacher.unsqueeze(-1), a_t, a_s)
@@ -106,23 +108,24 @@ def main():
                 falls += int(term.sum())
                 dones += int((term | trunc).sum())
         if r == 0:  # fit the student normaliser on the first round, then keep it fixed
-            set_normalizer(student, buf_x[:filled].mean(0), buf_x[:filled].var(0, unbiased=False), filled)
+            set_normalizer(student, buf_x[:filled].mean(0).to(dev), buf_x[:filled].var(0, unbiased=False).to(dev), filled)
         n_val = int(filled * c.val_frac)
-        perm = torch.randperm(filled, device=dev)
+        perm = torch.randperm(filled, device=bdev)
         va, tr = perm[:n_val], perm[n_val:]
         student.train()
         for _ in range(c.epochs_per_round):
-            order = tr[torch.randperm(len(tr), device=dev)]
+            order = tr[torch.randperm(len(tr), device=bdev)]
             for i in range(0, len(order), c.batch_size):
                 b = order[i:i + c.batch_size]
-                loss = torch.nn.functional.mse_loss(actor_mean(student, buf_x[b]), buf_y[b])
+                bx, by = buf_x[b].to(dev, non_blocking=True), buf_y[b].to(dev, non_blocking=True)
+                loss = torch.nn.functional.mse_loss(actor_mean(student, bx), by)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
                 sched.step()
         student.eval()
         with torch.no_grad():
-            val = float(torch.nn.functional.mse_loss(actor_mean(student, buf_x[va]), buf_y[va])) if n_val else float("nan")
+            val = float(torch.nn.functional.mse_loss(actor_mean(student, buf_x[va].to(dev)), buf_y[va].to(dev))) if n_val else float("nan")
         row = {"round": r, "beta": round(beta, 3), "buffer": filled, "val_mse": val, "falls": falls, "episodes_ended": dones,
                "train_loss_last": float(loss), "time_s": round(time.time() - t0, 1)}
         history.append(row)

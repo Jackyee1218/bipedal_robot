@@ -11,7 +11,9 @@ Design rules (physical meaning and assembly order: ../v<N>/ASSEMBLY.md):
 - Connector sockets are on both long side faces (secondary-horn half); keep-out boxes model plug + cable bend.
 - Screw heads and connector keep-outs are included in the interference sweeps (kind "head" / "keepout").
 - Left-leg parts are built at y = +hip_spacing/2; right-leg parts are their mirror images (every leg part is
-  symmetric about its own leg plane, so one STL serves both sides).
+  symmetric about its own leg plane, so one STL serves both sides). Exception from v3: the sole plate may be offset
+  outward (legs.foot.offset_y); the foot is still front/back symmetric, so the same STL turned 180 deg about the
+  vertical axis is the right foot.
 """
 from __future__ import annotations
 
@@ -255,7 +257,7 @@ class Builder:
         m.fasteners = self.fasteners
         m.inserts = self.inserts
         for name, e in lay.p["electronics"].items():
-            c = e["center"]
+            c = e.get("mass_center", e["center"])          # v3: where the part really sits (center = mount in the shell)
             m.boxes.append((name, "base", tuple(e.get("size", (10, 10, 10))), (c[0], c[1], lay.hip_roll_z + c[2]), e["mass"]))
         return m
 
@@ -312,10 +314,11 @@ class Builder:
         # foot
         fp = lay.p["legs"]["foot"]
         L, W = fp["length"], fp["width"]
+        yf = y + fp.get("offset_y", 0.0)                   # sole centre: offset outward from the ankle (v3)
         plate_bot = fp["pad_thick"] - 0.5
         plate_top = plate_bot + fp["plate"]
         ft = self.arm_pair("foot_left", "SIDE_foot", A, Y, nZ, z_an - plate_top + 0.5)
-        ft += box(-L / 2, L / 2, y - W / 2, y + W / 2, plate_bot, plate_top)
+        ft += box(-L / 2, L / 2, yf - W / 2, yf + W / 2, plate_bot, plate_top)
         for sy in (1, -1):
             y0_, y1_ = sorted((y + sy * ai, y + sy * ao))
             ft += box(-15, 15, y0_, y1_, plate_top - 0.5, plate_top + 6.5)
@@ -324,7 +327,7 @@ class Builder:
         pads = []
         for cx in (-1, 1):
             for cy in (-1, 1):
-                c = (cx * (L / 2 - ix - px / 2), y + cy * (W / 2 - iy - py / 2))
+                c = (cx * (L / 2 - ix - px / 2), yf + cy * (W / 2 - iy - py / 2))
                 ft -= box(c[0] - px / 2 - 0.1, c[0] + px / 2 + 0.1, c[1] - py / 2 - 0.1, c[1] + py / 2 + 0.1,
                           plate_bot - 1, plate_bot + 0.5)
                 pads.append(box(c[0] - px / 2, c[0] + px / 2, c[1] - py / 2, c[1] + py / 2, 0, fp["pad_thick"]))

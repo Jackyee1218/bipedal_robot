@@ -56,7 +56,8 @@ def collisions(lay: P.Layout) -> dict[str, list[tuple]]:
         out[f"{side}_hip"] = [("box", (-17.25, 17.25, ys - 17.25, ys + 17.25, z_hp + 10.5, zr - 10.5))]   # cross block core
         out[f"{side}_thigh"] = [("box", (-11, 11, ys - 17.25, ys + 17.25, z_kn + 5, z_hp))]
         out[f"{side}_shin"] = [("box", (-11, 11, ys - 17.25, ys + 17.25, z_an + 5, z_kn))]
-        out[f"{side}_foot"] = [("box", (-fp["length"] / 2, fp["length"] / 2, ys - fp["width"] / 2, ys + fp["width"] / 2,
+        yf = ys + s * fp.get("offset_y", 0.0)          # sole centre, offset outward (v3)
+        out[f"{side}_foot"] = [("box", (-fp["length"] / 2, fp["length"] / 2, yf - fp["width"] / 2, yf + fp["width"] / 2,
                                         0.0, fp["pad_thick"] - 0.5 + fp["plate"]))]
     return out
 

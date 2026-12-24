@@ -56,6 +56,52 @@ class RewardWeightsCfg:
     clearance: float = 0.0
     """per touchdown exp(-((swing apex - commanded clearance) / sigma)^2); used only with ``gait_var.clearance_range``
     (control/sim2real). 0 keeps the 03 reward."""
+    feet_gap: float = 0.0
+    """max(feet_gap_target - lateral gap between the two soles, 0) [m] (robot v3: keep the teacher's stance width, the robot
+    v2 student stepped onto its own foot). Only computed when weighted; 0 keeps the 03 reward."""
+    feet_slip: float = 0.0
+    """Sum over feet in contact of the sole-centre horizontal speed [m/s] (robot v3: PPO round 2 learned to slide / pivot the
+    stance foot, 36 mm/s vs the teacher's 6 mm/s; only computed when weighted)."""
+    torque_over_rated: float = 0.0
+    """sum over joints of max(|tau| - rated_torque, 0) [N m] (robot v3: servo heating). Only computed when weighted."""
+    joint_vel_near_cap: float = 0.0
+    """sum over joints of max(|qd| / cap - 0.8, 0) (cap = ``dr.actuator_velocity_limit`` or the robot's velocity limit;
+    robot v3: margin for a sagging supply). Only computed when weighted."""
+    swing_height: float = 0.0
+    """sum over feet inside their gait-clock swing window of exp(-((foot height over the other foot - h(s)) / sigma)^2),
+    h(s) = ``swing_height_target`` * sin(pi s), s = progress through the window (robot v3 sim2real round 5, 2026-12-15:
+    replaces the per-touchdown ``clearance``, which paid extra steps -> shuffling). Per control step, so extra steps do
+    not pay. Only computed when weighted; 0 keeps the 03 reward."""
+    cp_margin: float = 0.0
+    """in single support, min(max(``cp_margin_target`` - margin, 0), 0.05) [m]; margin = lateral distance of the
+    capture point xi = CoM + v_CoM sqrt(z/g) (whole body) inside the inner edge of the stance sole (as ``q_liftoff_margin``
+    in simulation/gait_quality.py; robot v3 round 5: shift the weight over the stance foot before lifting). Only
+    computed when weighted (negative weight = penalty)."""
+    roll_excess: float = 0.0
+    """max(|torso roll| - ``roll_free``, 0) [rad] (robot v3 gait 2, 2026-12-16: PPO round 2 grew the sway 3.9 -> 5.4 deg against the
+    small-sway request; ``orientation`` also pays for the commanded pitch / roll it needs). Only computed when weighted."""
+    pitch_excess: float = 0.0
+    """max(|torso pitch| - ``pitch_free``, 0) [rad] (robot v3 g2r, 2026-12-18: g2c leaned 5.6-7 deg forward in sim and fell
+    forward on the robot). Only computed when weighted."""
+    yaw_rate_excess: float = 0.0
+    """max(|body yaw rate| - ``yaw_rate_free``, 0) [rad/s] (robot v3 g2t3, 2026-12-23): g2t2 turned in bursts of 117 deg/s in
+    simulation and 137 deg/s on the robot, whose supply dropped to 5.4 V in the first one. Only computed when weighted."""
+    effort_peak: float = 0.0
+    """max(sum over all joints of |tau| - ``effort_peak_free``, 0) [N m] (robot v3 g2t3, 2026-12-23): the servos share one battery,
+    so simultaneous torque is what pulls the voltage down. Only computed when weighted."""
+    vx_avg_error: float = 0.0
+    """|low-pass(v_fwd - cmd_vx)|, time constant 1 s [m/s] (robot v3 g2t6, 2026-12-23): the speed swings by 2-3 cm/s within each step,
+    so ``track_vx``, which sees single instants, hardly notices a mean that is 3 cm/s off. Only computed when weighted."""
+    heading_error_abs: float = 0.0
+    """min(|heading error|, 0.5) [rad] (robot v3 g2t6): keeps costing while a turn is stuck short of the target, where ``track_heading``
+    is flat and ``heading_progress`` pays nothing. Only computed when weighted."""
+    heading_progress: float = 0.0
+    """Decrease of |heading error| to the current target per second [rad/s] (robot v3 g2t, 2026-12-22): the episode sum is the
+    angle turned towards the target, so it has a constant gradient at large errors, where ``track_heading`` is flat, and
+    swinging back and forth does not pay. Only computed when weighted."""
+    tail_motion: float = 0.0
+    """dyaw^2 + (dpitch - ``tail_pitch_ref``)^2 [rad^2], d = from the default pose (robot v3 gait 2: small tail swing; PPO round 2 grew it 11.9 -> 14.5 deg).
+    Only computed when weighted."""
     gait_contact: float = 2.0
     """mean over feet of [contact state == clock schedule] (in the air inside the foot's swing window of the
     gait clock, on the ground outside it); added 2026-09-22 (user decision) because PPO drifted away from
@@ -92,23 +138,49 @@ class DomainRandCfg:
     """Std of Gaussian noise on the joint position observation [rad]."""
     obs_noise_joint_vel: float | None = None
     """Std of Gaussian noise on the joint velocity observation [rad/s]."""
+    obs_noise_last_action: float | None = None
+    """Std of Gaussian noise on the last-action observation [action units]. Robot v3 gait 2 (2026-12-16): the field
+    tests showed the tail pitch held high through the policy's own last action (log_robot_v3.md 12-16)."""
     heading_bias: float | None = None
     """Per-episode constant bias of the heading-error observation, uniform in +-value [rad] (IMU yaw offset)."""
     joint_offset: tuple[float, float] | None = None
     """Servo zero-point (calibration) error [rad]: per episode and joint, magnitude uniform in the range and a random
     sign. The servo reports q - offset and drives to target + offset, so the real pose differs from what the policy
     believes (evaluation/generalization stress_v3, 2026-10-15)."""
+    joint_offset_pitch: tuple[float, float] | None = None
+    """Extra servo zero-point error of the sagittal joints (hip pitch, knee, ankle pitch) [rad], per episode and joint,
+    uniform in the range (signed: give e.g. (-0.05, 0.05)); added to ``joint_offset`` when both are set. Robot v3 g2r
+    (2026-12-18): the robot stood ~3 deg nose-down at the default pose, most likely a 3-4 deg knee zero error."""
     imu_tilt: tuple[float, float] | None = None
     """IMU mounting tilt [rad]: per episode, angle uniform in the range about a random horizontal axis; rotates the
     observed gravity direction and angular velocity (stress_v3)."""
     action_drop_prob: float | None = None
     """Probability per control step that the servos miss the new targets and keep the previous ones (bus write
     failure). The policy still sees its new action as ``last_action`` (stress_v3)."""
+    actuator_velocity_limit: float | None = None
+    """Constant (not random) override of every actuator's ``velocity_limit`` [rad/s]: the DC-motor torque-speed curve
+    reaches zero torque at this speed (robot v2 params: 9.6). Models a servo slowed by a sagging supply voltage
+    (slow-gait training, 2026-11-23); applied to the articulation config by ``scenarios.apply_scenario``."""
     rough_terrain: dict | None = None
     """Uneven ground with a curriculum (``simulation/env/terrain.py``). Keys: ``amplitude`` (max bump height [m] at the
     hardest level), ``levels``, ``cols``, ``tile_size`` ((x, y) [m]), ``robots_per_tile``, ``horizontal_scale`` [m],
     ``init_level_max``, ``curriculum`` (bool: promote / demote robots between levels at reset). Replaces the flat plane
     and the row layout: robots start at the back of their tile (side by side, 1 tile column = ``robots_per_tile``)."""
+    tail_tip_mass: tuple[float, float] | None = None
+    """Mass of the tail tip [kg], once per env at startup, replacing the model's tip (``TAIL_TIP_MASS`` at
+    ``TAIL_LENGTH`` behind the tail_pitch axis): the tail link loses the difference at the tip position (link CoM moved
+    accordingly, inertia scaled with the mass). Robot v3 field tests ran 26-49 g instead of the 60 g model (2026-12-16)."""
+    base_com_x_shift: tuple[float, float] | None = None
+    """Shift of the base CoM along x [m], uniform once per env at startup (added to ``base_com_offset``). Robot v3: the
+    battery and boards sit ~43 mm further back than the model (2026-12-16, about -20 mm of base CoM)."""
+    foot_friction_low_mix: tuple[float, float, float] | None = None
+    """``(fraction, lo, hi)``: after the ``foot_friction`` startup event, this fraction of the envs gets every foot shape
+    re-set to one friction value per env, uniform in ``[lo, hi]`` (16 buckets), so slippery floors are trained more often
+    than the uniform ``foot_friction`` range gives them (robot v3 g2 slippery training, 2026-12-17). Needs ``foot_friction``."""
+    target_rate_limit: dict | None = None
+    """Joint-target rate limit of the firmware (``deploy/firmware/src/controller.c``) after every reset, in control
+    steps: ``slow_dps`` [deg/s] for ``slow_ticks``, a smoothstep over ``ramp_ticks`` to ``fast_dps``. The policy still
+    sees its raw action as ``last_action`` (as on the robot)."""
 
 
 @configclass
@@ -122,6 +194,13 @@ class GaitVariationCfg:
     """Probability that a sampled command is 0 m/s with the clock running (stepping in place)."""
     stand_prob: float = 0.0
     """Probability that a sampled command is "stand": 0 m/s and gait frequency 0 (clock frozen, both feet down)."""
+    heading_step_prob: float = 0.0
+    """Probability that a mid-episode command resample also sets a new target heading (robot v3 g2t, 2026-12-22: remote
+    control); 0 (default) = the target never changes. Standing robots get their current heading as the target."""
+    heading_step_range: float = 0.0
+    """New target heading = current heading + uniform in +-range [rad]."""
+    stick: dict | None = None
+    """Random remote-control commands (robot v3, 2026-12-23): settings of ``simulation/env/stick_commands.py``; None = off."""
     clearance_range: tuple[float, float] | None = None
     """Commanded swing-foot apex height above the stance foot [m], sampled with each command (interface v2 only).
     Rewarded at touchdown by the ``clearance`` reward term."""
@@ -181,6 +260,11 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     heading_offset_range: tuple[float, float] = (0.0, 0.0)
     """Target heading minus initial heading [rad]. Zero = walk straight ahead."""
 
+    heading_error_clip: float | None = None
+    """Limit of the heading-error observation [rad] (robot v3 g2t, 2026-12-22): a large commanded turn looks like a steady
+    error of this size, so the policy never sees more than it was trained on (the firmware applies the same limit).
+    Rewards and metrics use the full error. None (default) = no limit."""
+
     # -- initial state randomisation --
     init_yaw_range: tuple[float, float] = (0.0, 0.0)
     """Initial heading offset [rad] from world +X. Default 0: every robot starts facing its forward axis
@@ -195,6 +279,14 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     init_joint_noise: float = 0.05
     """Uniform noise on the action joint positions at reset [rad]."""
     init_phase_random: bool = False
+    init_pose_offset: tuple | None = None
+    """Start pose at reset as an offset from the default (action-zero) pose of the action joints [rad], scaled per episode by
+    ``init_pose_mix``; None (default) = the default pose. The policy's last action starts at offset / ACTION_SCALE, as the
+    firmware sets it at WALK entry from its stand pose (robot v3 g2r, 2026-12-18: start from a pose close to the gait)."""
+    init_pose_mix: tuple[float, float] = (1.0, 1.0)
+    """Per-episode scale of ``init_pose_offset``, uniform in the range."""
+    init_root_dz: float = 0.0
+    """Root height change at ``init_pose_mix`` 1 [m] (the crouch lowers the base; linear in the mix)."""
     """Start the gait clock at a random phase instead of 0."""
     settle_time: float = 0.1
     """Touchdowns during the first ``settle_time`` seconds (initial landing) are not counted as steps [s]."""
@@ -234,6 +326,37 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     gait_swing_frac: float = 0.2
     """Length of the expected swing window [cycles]."""
     contact_force_limit: float | None = None
+    clearance_target: float | None = None
+    """Fixed swing-apex target of the ``clearance`` reward [m] (robot v3, ``decisions.md`` #37: the clearance is not a policy
+    input). None keeps the 03 behaviour; ``gait_var.clearance_range`` (sampled targets) takes precedence when set."""
+    feet_gap_target: float = 0.010
+    """[m] lateral sole gap below which the ``feet_gap`` term penalises."""
+    swing_height_target: float = 0.020
+    """[m] mid-swing foot height of the ``swing_height`` reward profile."""
+    sigma_swing_height: float = 0.010
+    """[m] width of the ``swing_height`` reward."""
+    cp_margin_target: float = 0.005
+    """[m] capture-point margin inside the stance sole below which the ``cp_margin`` term penalises."""
+    roll_free: float = 0.07
+    """[rad] torso roll that ``roll_excess`` lets through (4 deg; g2 teacher 2.7 deg, flat round 1 3.9 deg)."""
+    yaw_rate_free: float = 0.9
+    """[rad/s] body yaw rate that ``yaw_rate_excess`` lets through (52 deg/s)."""
+    effort_peak_free: float = 1.3
+    """[N m] summed joint torque that ``effort_peak`` lets through (g2t2 marching peaks at 1.1-1.2, turning at 2.1)."""
+    effort_peak_friction_gain: float = 0.0
+    """[N m] added to ``effort_peak_free`` per unit of foot friction above 0.5 (robot v3 g2t7): turning in place scrubs the soles, so
+    a grippy floor needs more torque; with one fixed limit g2t6 stopped turning above friction 0.6. 0 (default) = off."""
+    turn_cost_min_error: float = 0.0
+    """[rad] ``yaw_rate_excess`` and ``effort_peak`` count only while |heading error| is above this (robot v3 g2t4: without it the
+    policy also walked at half speed to save torque); 0 (default) = always."""
+    heading_progress_cap: float | None = None
+    """Largest progress rate ``heading_progress`` pays for [rad/s]; None (default) = no limit, the faster the better."""
+    pitch_free: float = 0.035
+    """[rad] torso pitch that ``pitch_excess`` lets through (2 deg)."""
+    tail_pitch_ref: float = 0.0
+    """[rad] tail pitch offset from the default pose around which ``tail_motion`` measures (the g2 teacher holds 0.314)."""
+    rated_torque: float = 0.294
+    """[N m] continuous torque of the HD-1910-C001 servo (``torque_over_rated`` term)."""
 
     # -- sim-to-real randomisation (control/sim2real; all off by default) --
     scenario: str = "flat_v1"

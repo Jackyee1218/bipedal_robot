@@ -1,0 +1,3 @@
+export: /d/bipedal_robot/outputs/robot_v2/deploy/export_student_v2slow_20261123_181749_20261213_224423
+cmake args: 
+git: 6646665-dirty

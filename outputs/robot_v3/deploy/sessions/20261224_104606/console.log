@@ -1,0 +1,8 @@
+1798080366.509 >> STATUS
+1798080366.620 READY BIPED_V2_RUNTIME 0.2 robot_v3 model=student_g2r_20261218_102212 policy=int8 calib_verified=1 imu=1 sync_read=1 aligned=1
+1798080366.620 STATUS BIPED_V2_RUNTIME 0.2 state=FAULT fault=VOLTAGE joint=-1 torque=0 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8051 bus_us=6353 ctl_us=8 bus_fail=0 vmin=7.3 tmax=31 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798080366.621 POSE left_hip_roll=1284/-3.1deg left_hip_pitch=3693/99.5deg left_knee=722/2.6deg left_ankle_pitch=88/-97.9deg right_hip_roll=3048/-2.3deg right_hip_pitch=993/98.6deg right_knee=397/7.6deg right_ankle_pitch=1696/-98.3deg tail_yaw=1966/14.3deg tail_pitch=652/-15.6deg
+1798080366.622 MODEL student_g2r_20261218_102212 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_175702 playback=0
+1798080366.622 IMU gravity=-0.037 -0.112 -0.993 heading_deg=16.5
+1798080370.511 >> STOP
+1798080370.628 ACK STOP

@@ -1,0 +1,8 @@
+LOG BEGIN n=1165 joints=10 model=student_g2t8_20261224_011915 build=20261224_095812
+WARNING 1 lines lost
+entries 1164, 46.6 s, last state 4, fault 3
+walk time | lean (nose down +) | roll | heading | error to target | lowest voltage | temp
+  0-  5 s |  +1.63 deg |  +6.70 |    -2.2 |    +2.2 |   5.7 V | 30 C
+  5- 10 s |  +2.36 deg |  +7.83 |    -7.5 |    +7.5 |   5.8 V | 31 C
+ 10- 15 s |  +1.66 deg |  +6.89 |    -0.9 |    +0.9 |   5.5 V | 31 C
+ 15- 20 s |  -0.04 deg |  +9.78 |    +2.4 |    -2.4 |   5.5 V | 31 C

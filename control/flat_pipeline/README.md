@@ -4,9 +4,10 @@ rule-based 老師 → 資料收集 → BC → PPO → 篩選 → 蒸餾 ×3（�
 
 **狀態：三輪完成（2026-10-01），使用者已檢視並確認（2026-10-06）。最終模型 `outputs/robot_v1/control/flat_pipeline/iter3_distill_20261001_132024/model.pt`。** 機器人：`custom_biped` v1（tag `robot-v1`）。產出：`outputs/robot_v1/control/flat_pipeline/`。
 
-- `PROMPT.md`、`CLAUDE.md`：原始規格（不修改）。
+- `PROMPT.md`、`AGENTS.md`：原始規格（不修改）。
 - 程式：本資料夾（從 `archive/exp1_reference/training_pipeline/` 移植），以套件 `flat_pipeline` 匯入；執行方式、和實驗一的差異與執行紀錄見下方。
 - 教師策略：`control/rule_based/params/robot_v1_cem1_best.json`（100 episode 成功率 100%、跌倒 0%）。
+- **robot v3（2026-12-14 起）**：同一套程式，設 `CUSTOM_BIPED_VERSION=3` 就切到 v3 設定（`config.py` 的 `apply_v3_profile`：lean 老師、場景 `flat_slow_v2`、抬腳／腳距／伺服餘裕獎勵）。紀錄在 `log_robot_v3.md`，產出在 `outputs/robot_v3/control/flat_pipeline/`。
 
 ## 開始前確認的事項（PROMPT.md「若有不確定之處」，使用者 2026-10-01 決定）
 
@@ -33,6 +34,9 @@ collect → BC → PPO → 篩選 → 蒸餾 ×3 → 評估影片。程式從 `a
 | `dataset.py` | rollout 收集（含 DART 執行雜訊）、合併、依 episode 選取、HDF5 讀寫、episode 統計 |
 | `evaluation.py` | 固定評估集與推擠測試（`sim2real` 也沿用） |
 | `collect.py`、`bc.py`、`ppo.py`、`filter.py`、`evaluate.py`、`measure_gait.py` | 各步驟的執行腳本（見下表） |
+| `compare_runs.py` | 把多個 run 的固定集數字（含步態品質、扭矩 p95）並排成 Markdown 表（純 Python） |
+| `issue_clip.py` | 問題影片：兩段審查影片上下並排、只留腳的部分、慢動作（例：`outputs/robot_v3/control/flat_pipeline/issues/`）。任何有 imageio＋cv2 的 Python 都能跑 |
+| `log_robot_v3.md` | robot v3 的訓練紀錄（問題與處理） |
 
 ## 執行方式（專案根目錄，每個指令一個 Isaac Lab 行程）
 
@@ -134,7 +138,7 @@ collect → BC → PPO → 篩選 → 蒸餾 ×3 → 評估影片。程式從 `a
 
 ## 結論（2026-10-01）
 
-各階段的固定集比較見 `outputs/robot_v1/summary.md`。
+各階段的固定集比較見 [`docs/results.md`](../../docs/results.md)（含影片連結的詳細版：`outputs/robot_v1/summary.md`）。
 1. **管線在 v1 上可以直接運作**：BC 完全重現老師（R² 1.000），三輪 PPO 與蒸餾成功率都 ≥ 99%、跌倒 ≤ 1%，推擠測試 99–100%。
 2. **直線度是主要的變化**：PPO 第一次就把側向偏移從老師的 0.014 m 拉高到 0.046 m；之後每輪的篩選＋蒸餾把它拉回來（p90 0.087 → 0.055 m），但沒有回到老師的水準。
    原因是策略觀測不到側向位置（老師有內部積分器），加重 `lateral_deviation` 反而變差（`iter1_ppo_lat`）。

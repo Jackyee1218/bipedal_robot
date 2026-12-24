@@ -1,0 +1,1 @@
+hanging_test walk place=hang model=v3r5 build=20261215_172813 WALK vx=0.045 m/s freq=1.0 Hz clearance=0.0 m for 3.0 s, voltage stop 6.5 V

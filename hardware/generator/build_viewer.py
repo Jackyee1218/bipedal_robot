@@ -84,9 +84,12 @@ def main():
                     "lower": j.lower, "upper": j.upper} for j in lay.joints],
         "meshes": meshes,
         "stance": p["stance"],
-        "foot": {"length": fp["length"], "width": fp["width"], "ankle_height": p["legs"]["ankle_height"]},
-        "electronics": {k: {"size": v.get("size"), "center": [v["center"][0], v["center"][1], lay.hip_roll_z + v["center"][2]],
-                            "mass": v["mass"], "model": v["model"]} for k, v in p["electronics"].items() if v.get("size")},
+        "foot": {"length": fp["length"], "width": fp["width"], "ankle_height": p["legs"]["ankle_height"],
+                 "offset_y": fp.get("offset_y", 0.0)},
+        "electronics": {k: {"size": v.get("size"), "center": [c[0], c[1], lay.hip_roll_z + c[2]],
+                            "mass": v["mass"], "model": v["model"]}
+                        for k, v in p["electronics"].items() if v.get("size")
+                        for c in [v.get("mass_center", v["center"])]},
         "servo": {"stall": p["servo"]["torque_stall_6v"], "rated": p["servo"]["torque_rated_6v"]},
         "static": st,
     }

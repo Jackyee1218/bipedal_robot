@@ -14,7 +14,7 @@ tools\isaacpy.cmd -c "import torch; print(torch.cuda.is_available())"
 tools\isaacpy.cmd -m pytest tests\test_x.py
 ```
 
-wrapper 會呼叫 `C:\isaaclab\isaaclab.bat -p`，可透過環境變數 `ISAACLAB_PATH` 覆寫安裝路徑。
+wrapper 會呼叫 `<Isaac Lab>\isaaclab.bat -p`：依序找環境變數 `ISAACLAB_PATH`、`C:\isaaclab`（laptop）、`D:\isaaclab`（desktop）。下方範例中的 `C:\isaaclab` 在 desktop 上換成 `D:\isaaclab`。desktop 是 RTX 5060（8 GB），4096 個環境的訓練若顯示卡記憶體不足，先減少 `--num_envs` 試跑。新電腦第一次跑模擬前要先轉 USD：`tools\isaacpy.cmd simulation\robot_assets\convert_usd.py --version 2`（不進 git）。
 - `setup_conda_env.bat is missing` 的警告是無害的。
 - 腳本失敗時，最後會多印出 `[ERROR] Command failed ...`；真正的錯誤訊息在這行之前。
 

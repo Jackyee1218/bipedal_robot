@@ -4,7 +4,7 @@
 
 **狀態：完成，使用者已檢視影片並確認（2026-10-01）。100 episode 成功率 100%、跌倒 0%，採用 `params/robot_v1_cem1_best.json`。** 機器人：`custom_biped` v1（tag `robot-v1`）。產出：`outputs/robot_v1/control/rule_based/`。
 
-- `PROMPT.md`、`CLAUDE.md`：原始規格（不修改）。
+- `PROMPT.md`、`AGENTS.md`：原始規格（不修改）。
 - 程式：本資料夾（從 `archive/exp1_reference/rule_based/` 移植），以套件 `rule_based` 匯入（`control/` 在 `sys.path` 上）。
 - 介面：`core/interface.py`（觀測 44 維、動作 10 維、50 Hz）；環境：`simulation/env/`。
 
@@ -24,7 +24,7 @@
 
 ## 發現的模型問題
 
-rule-based 過程中發現的機器人問題記到 `hardware/v2_backlog.md`（v1 已凍結）。
+rule-based 過程中發現的機器人問題記到 `docs/backlog.md`（原 `hardware/v2_backlog.md`，2026-11-18 移過去；v1 已凍結）。
 
 ## 執行方式（專案根目錄）
 
@@ -35,6 +35,8 @@ rule-based 過程中發現的機器人問題記到 `hardware/v2_backlog.md`（v1
 | 3. 參數搜尋（CEM） | `tools\isaacpy.cmd control\rule_based\optimize.py --tag cem1 --gens 30 --w_speed 1 --w_lat 0.3 --w_heading 0.3` | `cem*`：history.json、final.json、best_params.json、objective.json |
 | 4. 正式評估 | `tools\isaacpy.cmd control\rule_based\evaluate.py --params <json> --episodes 100 --push` | `eval*`：stats.json、episodes_*.pt |
 | 5. 評估影片 | `tools\isaacpy.cmd control\rule_based\record_videos.py --params <json> --enable_cameras` | `videos_*`：慢／中／快＋失敗案例，HUD 格式依 `/eval-video` |
+| 6. 老師審查影片（v3 起） | `tools\isaacpy.cmd control\rule_based\review_videos.py --params <json> --scenario flat_slow_v1 --enable_cameras` | `videos_review_*`：每個指令一段四視角影片（斜前方＋HUD、俯視重心圖、側面、正面低角度）、`review.md`／`review.json`（步態品質指標）。**給使用者看過、通過後才進入訓練** |
+| 6b. sim2real student 四視角（12-15） | `... review_videos.py --sim2real --agent student:<student.pt> --scenario flat_delay_slow_v2 --cases 0.045@1.0 --enable_cameras` | 輸出到 `outputs/robot_v<N>/control/sim2real/videos_review_<tag>_*`（210 維可部署觀測，介面 v2） |
 
 run 資料夾名稱含日期與時間，已存在時程式會停下來（`runs.py`），不會覆寫。實驗一的 `sweep.py`（格點掃描）沒有移植：參數超過 10 個時格點掃描無效，直接用 CEM。
 
@@ -46,7 +48,7 @@ run 資料夾名稱含日期與時間，已存在時程式會停下來（`runs.p
 | `leg_kinematics.py` | 平面兩連桿 IK/FK（與實驗一相同） |
 | `controller.py` | `RuleBasedBipedController` |
 | `runs.py` | 建立不會覆寫的 run 資料夾 |
-| `check_ik.py`、`diagnose.py`、`optimize.py`、`evaluate.py`、`record_videos.py` | 見上表 |
+| `check_ik.py`、`diagnose.py`、`optimize.py`、`evaluate.py`、`record_videos.py`、`review_videos.py` | 見上表。`optimize.py`、`evaluate.py` 有 `--scenario`（例如 `flat_slow_v1`）；`optimize.py` 的 `--w_gap`、`--w_flat`、`--w_lift`、`--w_cp`、`--w_slip`、`--w_fast`、`--w_torque` 把步態品質（`simulation/gait_quality.py`）加進評分 |
 | `params/` | CEM 找到的參數檔 |
 
 ## 和實驗一的差異

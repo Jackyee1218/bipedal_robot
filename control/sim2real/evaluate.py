@@ -28,9 +28,13 @@ parser.add_argument("--agent", type=str, required=True,
                     help="teacher[:params.json], policy:<ckpt> (03 model or v2 teacher) or student:<ckpt>.")
 parser.add_argument("--tag", type=str, default="")
 parser.add_argument("--no_push", action="store_true")
+parser.add_argument("--gait_quality", action="store_true",
+                    help="Record the simulation/gait_quality.py metrics (on by default from robot v3; for older robots).")
 parser.add_argument("--compare", type=str, default=None, help="Reference stats.json for the regression check.")
 parser.add_argument("--episodes", type=int, default=None, help="Override the fixed set size (default EvalCfg.episodes = 100).")
 parser.add_argument("--push_speed", type=float, default=None, help="Push-test speed [m/s] (default EvalCfg.push_speed).")
+parser.add_argument("--episode_s", type=float, default=None,
+                    help="Episode length [s] (default EvalCfg.episode_s = 20; 60 s for the long straight-walk check).")
 parser.add_argument("--out_dir", type=str, default=None, help="Exact output folder (stress tests); must not exist.")
 parser.add_argument("--push_only", action="store_true",
                     help="Only the push test (pushes at EvalCfg.push_times_s); its episodes are saved as episodes.pt.")
@@ -50,10 +54,14 @@ from sim2real.agents import load_agent_v2, obs_version_for  # noqa: E402
 def main():
     cfg = PipelineCfg()
     e = cfg.eval
+    if args_cli.gait_quality:
+        e.gait_quality = True
     if args_cli.episodes:
         e.episodes = args_cli.episodes
     if args_cli.push_speed is not None:
         e.push_speed = args_cli.push_speed
+    if args_cli.episode_s is not None:
+        e.episode_s = args_cli.episode_s
     obs_version = obs_version_for(args_cli.agent)
     env = make_env(cfg, args_cli.scenario, e.episodes, e.episode_s, e.seed, obs_version=obs_version)
     agent = load_agent_v2(args_cli.agent, env, cfg.actor, env.rb.PROJECT_ROOT)
