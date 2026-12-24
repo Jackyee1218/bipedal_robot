@@ -1,0 +1,1 @@
+hanging_test walk place=floor model=g2c build=20261217_205623 WALK vx=0.05 m/s freq=1.5 Hz clearance=0.0 m for 1.0 s, voltage stop 6.5 V, ON THE FLOOR (hand catching)

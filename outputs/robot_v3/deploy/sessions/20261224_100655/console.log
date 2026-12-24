@@ -1,0 +1,9 @@
+1798078015.996 >> STATUS
+1798078016.110 READY BIPED_V2_RUNTIME 0.2 robot_v3 model=student_g2t8_20261224_011915 policy=int8 calib_verified=1 imu=1 sync_read=1 aligned=1
+1798078016.110 STATUS BIPED_V2_RUNTIME 0.2 state=OFF fault=NONE joint=-1 torque=0 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8124 bus_us=6376 ctl_us=2 bus_fail=2047 vmin=7.4 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798078016.111 POSE left_hip_roll=1292/-2.4deg left_hip_pitch=3707/98.3deg left_knee=575/15.6deg left_ankle_pitch=81/-98.5deg right_hip_roll=3031/-3.8deg right_hip_pitch=1005/99.7deg right_knee=388/6.9deg right_ankle_pitch=1694/-98.1deg tail_yaw=2223/-8.3deg tail_pitch=630/-13.6deg
+1798078016.114 MODEL student_g2t8_20261224_011915 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261224_095812 playback=0
+1798078016.114 IMU gravity=-0.029 -0.141 -0.990 heading_deg=1.0
+1798078016.114 XBOX ready=1 pairing=0 connected=1 input=1 owner=0 vx=0.100 freq=1.50 armed=1 countdown=0 link_ms=720
+1798078019.997 >> STOP
+1798078020.117 ACK STOP

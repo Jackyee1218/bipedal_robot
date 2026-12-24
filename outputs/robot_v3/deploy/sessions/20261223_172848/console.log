@@ -1,0 +1,45 @@
+1798018128.310 >> ALIGN
+1798018128.364 ALIGN aligned=1 bad_joint=none
+1798018129.363 >> INIT
+1798018129.488 ACK INIT
+1798018129.551 TORQUE ON
+1798018130.368 >> STATUS
+1798018130.431 STATUS BIPED_V2_RUNTIME 0.2 state=INIT fault=NONE joint=-1 torque=1 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8529 bus_us=6367 ctl_us=82 bus_fail=0 vmin=7.5 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798018130.431 POSE left_hip_roll=1326/0.6deg left_hip_pitch=4774/4.5deg left_knee=670/7.2deg left_ankle_pitch=902/-26.4deg right_hip_roll=3073/-0.1deg right_hip_pitch=-83/4.0deg right_knee=424/10.0deg right_ankle_pitch=811/-20.5deg tail_yaw=2413/-25.0deg tail_pitch=1505/-90.5deg
+1798018130.432 MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_172453 playback=0
+1798018130.432 IMU gravity=0.177 -0.065 -0.982 heading_deg=-50.5
+1798018130.432 XBOX ready=1 pairing=0 connected=0 input=0 owner=0 vx=0.100 freq=1.50
+1798018131.372 >> STATUS
+1798018131.435 STATUS BIPED_V2_RUNTIME 0.2 state=INIT fault=NONE joint=-1 torque=1 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8539 bus_us=6371 ctl_us=86 bus_fail=0 vmin=7.4 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798018131.435 POSE left_hip_roll=1326/0.6deg left_hip_pitch=4779/4.0deg left_knee=657/8.3deg left_ankle_pitch=901/-26.5deg right_hip_roll=3073/-0.1deg right_hip_pitch=-87/3.7deg right_knee=434/10.9deg right_ankle_pitch=814/-20.7deg tail_yaw=2402/-24.0deg tail_pitch=1465/-87.0deg
+1798018131.435 MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_172453 playback=0
+1798018131.435 IMU gravity=0.157 -0.081 -0.984 heading_deg=-51.5
+1798018131.435 XBOX ready=1 pairing=0 connected=0 input=0 owner=0 vx=0.100 freq=1.50
+1798018132.375 >> STATUS
+1798018132.437 STATUS BIPED_V2_RUNTIME 0.2 state=INIT fault=NONE joint=-1 torque=1 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8571 bus_us=6363 ctl_us=131 bus_fail=0 vmin=7.4 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798018132.437 POSE left_hip_roll=1324/0.4deg left_hip_pitch=4785/3.5deg left_knee=639/9.9deg left_ankle_pitch=898/-26.7deg right_hip_roll=3072/-0.2deg right_hip_pitch=-93/3.2deg right_knee=450/12.3deg right_ankle_pitch=820/-21.3deg tail_yaw=2384/-22.4deg tail_pitch=1402/-81.5deg
+1798018132.437 MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_172453 playback=0
+1798018132.437 IMU gravity=0.147 -0.106 -0.983 heading_deg=-49.0
+1798018132.437 XBOX ready=1 pairing=0 connected=0 input=0 owner=0 vx=0.100 freq=1.50
+1798018133.436 >> STATUS
+1798018133.499 STATUS BIPED_V2_RUNTIME 0.2 state=INIT fault=NONE joint=-1 torque=1 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8520 bus_us=6363 ctl_us=65 bus_fail=0 vmin=7.4 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798018133.507 POSE left_hip_roll=1323/0.4deg left_hip_pitch=4790/3.1deg left_knee=612/12.3deg left_ankle_pitch=894/-27.1deg right_hip_roll=3073/-0.1deg right_hip_pitch=-98/2.7deg right_knee=475/14.5deg right_ankle_pitch=831/-22.2deg tail_yaw=2360/-20.3deg tail_pitch=1310/-73.4deg
+1798018133.507 MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_172453 playback=0
+1798018133.507 IMU gravity=-0.099 -0.231 -0.968 heading_deg=-35.2
+1798018133.507 XBOX ready=1 pairing=0 connected=0 input=0 owner=0 vx=0.100 freq=1.50
+1798018134.438 >> STATUS
+1798018134.500 STATUS BIPED_V2_RUNTIME 0.2 state=INIT fault=NONE joint=-1 torque=1 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8525 bus_us=6366 ctl_us=64 bus_fail=0 vmin=7.4 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798018134.500 POSE left_hip_roll=1322/0.3deg left_hip_pitch=4801/2.1deg left_knee=584/14.8deg left_ankle_pitch=890/-27.4deg right_hip_roll=3072/-0.2deg right_hip_pitch=-107/1.9deg right_knee=501/16.8deg right_ankle_pitch=841/-23.1deg tail_yaw=2333/-17.9deg tail_pitch=1217/-65.2deg
+1798018134.500 MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_172453 playback=0
+1798018134.500 IMU gravity=0.122 -0.277 -0.953 heading_deg=-41.9
+1798018134.500 XBOX ready=1 pairing=0 connected=0 input=0 owner=0 vx=0.100 freq=1.50
+1798018135.439 >> STATUS
+1798018135.502 STATUS BIPED_V2_RUNTIME 0.2 state=INIT fault=NONE joint=-1 torque=1 calib_verified=1 imu=1 sync_read=1 aligned=1 loop_us=8519 bus_us=6363 ctl_us=63 bus_fail=0 vmin=7.3 tmax=30 policy=int8 imu_chip=MPU6050 walk_start_deg_s=60.0 walk_start_ticks=25 walk_rate_ramp_ticks=15 walk_target_deg_s=300.0 vstop=6.50 keys=1 key_vx=0.100 key_freq=1.50 key_delay=3.0 key_vstop=5.50
+1798018135.505 POSE left_hip_roll=1320/0.1deg left_hip_pitch=4809/1.4deg left_knee=551/17.7deg left_ankle_pitch=885/-27.9deg right_hip_roll=3070/-0.4deg right_hip_pitch=-117/1.1deg right_knee=529/19.2deg right_ankle_pitch=854/-24.3deg tail_yaw=2299/-14.9deg tail_pitch=1109/-55.7deg
+1798018135.505 MODEL student_g2t2_20261222_230836 vx=0..0.100 freq=1.50..2.00 clearance<=0.000 build=20261223_172453 playback=0
+1798018135.505 IMU gravity=0.048 -0.584 -0.811 heading_deg=-40.2
+1798018135.505 XBOX ready=1 pairing=0 connected=0 input=0 owner=0 vx=0.100 freq=1.50
+1798018136.190 TORQUE OFF TORQUE_OFF_VERIFIED state=FAULT fault=TILT joint=-1
+1798018136.190 >> STOP
+1798018136.253 ACK STOP
+1798018136.695 ## RESULT stopped: TORQUE OFF TORQUE_OFF_VERIFIED state=FAULT fault=TILT joint=-1
