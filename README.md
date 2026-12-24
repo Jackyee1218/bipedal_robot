@@ -1,7 +1,23 @@
 # 雙足機器人（帶主動尾巴）：設計、模擬訓練、實機部署
 
 自行設計一台約 0.7 kg、每腿 4 DOF＋2 DOF 主動尾巴的小型雙足機器人（10 顆 Feetech HD-1910 伺服），
-在 NVIDIA Isaac Lab 中訓練直線行走，之後 3D 列印成實體，在真實環境中走起來。工作規則見 [`AGENTS.md`](AGENTS.md)。
+在 NVIDIA Isaac Lab 中訓練行走，3D 列印成實體，在真實環境中走起來。
+
+## 給接手的 agent：從這裡開始
+
+目前的分支是 **`robot-v3`**（`master` 是舊的）。機器人是 robot v3，已經能在實機上直走。
+
+| 使用者想做的事 | 讀這份 |
+|---|---|
+| **操控機器人**：燒錄、板鍵、Xbox 藍牙、停止、故障、取紀錄 | [`deploy/OPERATION.md`](deploy/OPERATION.md)，動手前先讀完第 0 節 |
+| **選模型、找模型檔案** | [`deploy/models/README.md`](deploy/models/README.md) |
+| 知道做到哪、下一步 | [`docs/progress.md`](docs/progress.md) |
+| 查已知問題 | [`docs/backlog.md`](docs/backlog.md) |
+| 改程式、訓練、改機構 | [`AGENTS.md`](AGENTS.md)（工作規則，必讀），再讀該資料夾的 README |
+
+兩個可用的模型：**`straight-v1`**（舊代號 g2r）已凍結、實機可直走，用板上按鍵操控；**`steer-v1`**（舊代號 g2t8）會轉向、可用 Xbox 藍牙，但實機前進會抖，**還沒通過測試**。
+只操控機器人不需要 Isaac、GPU 或編譯工具鏈，有 Windows、Python 和 pyserial 就可以。
+`AGENTS.md` 中「commit 後直接 push 到 origin」是專案擁有者給自己電腦的授權；其他人的 agent 要推送前，先問過你的使用者與專案擁有者。
 
 ## 專案架構（2026-10-15 起，依「是什麼」分層）
 
@@ -19,11 +35,12 @@
 | `references/` | — | 參考資料（唯讀）；組員的芒果磚交接包 zip 不再解壓進來，工具鏈解到 `tools/fw_toolchain/`（不進 git，`docs/decisions.md` #32） |
 | `outputs/` | — | 所有產出（預設不進 git，只有小的模型、匯出、韌體與實機紀錄進 git，見 [`docs/architecture.md`](docs/architecture.md)「outputs 白名單」），結構對應上表：`outputs/robot_v<N>/{hardware, simulation, control, evaluation, deploy}/`；數字總表在 [`docs/results.md`](docs/results.md) |
 
-## 目前狀態（2026-11-19）
+## 目前狀態（2026-12-24）
 
-- **robot v1**：實體已組裝；組員以開迴路回放 student v5 的模擬軌跡，在桌上走約 8 步後跌倒（不是模型在板上閉迴路推論）。
-- **robot v2**：縮短大腿（70 mm）與小腿（55 mm）讓馬達線夠長，已凍結（tag `robot-v2`）；最終模型 student v2ft 通過全部模擬門檻與壓力測試。
-- **v2 板上程式**：模型匯出成 int8、芒果磚（RP2350）50 Hz 閉迴路韌體、PC 指令工具已離線完成並驗證（`deploy/`）；等 v2 大腿、小腿列印完成後上實機。
+- **robot v3**（目前使用）：v2 換上往外移的腳掌與較重的尾端，實機約 690 g，電池直接供電給伺服。
+- **`straight-v1`**：實機直走 3 m，已凍結。不會轉向，走久會慢慢偏。
+- **`steer-v1`**：模擬中通過大部分項目，實機不跌倒但會抖；原因已定位到模型，待重新訓練。
+- **robot v1、v2**：較早的版本，資料保留（tag `robot-v1`、`robot-v2`）。
 
 完整的計畫、各階段狀態與重點結果見 [`docs/progress.md`](docs/progress.md)，各階段的數字見 [`docs/results.md`](docs/results.md)。
 
@@ -36,5 +53,5 @@
 
 ## 執行環境
 
-Windows、RTX 5080 Laptop；Isaac Sim 6.0.1、Isaac Lab 3.0.0。模擬與訓練一律用 `tools\isaacpy.cmd <script>`（專案根目錄執行）；
+Windows、NVIDIA RTX 顯示卡（只有模擬與訓練需要）；Isaac Sim 6.0.1、Isaac Lab 3.0.0。模擬與訓練一律用 `tools\isaacpy.cmd <script>`（專案根目錄執行）；
 CAD（build123d）用 `.venv_cad\Scripts\python.exe`；韌體建置（CMake、Ninja）與 PC 指令工具（pyserial）用 `.venv_fw\`，見 `deploy/firmware/README.md`。細節見 `AGENTS.md` 與 `/isaac-run` skill。

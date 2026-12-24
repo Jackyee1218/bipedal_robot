@@ -12,7 +12,7 @@ $env:CUSTOM_BIPED_VERSION = "3"; $env:BIPED_GAIT = "g2"
 tools\isaacpy.cmd deploy\stick_sim\drive.py --headless --export outputs/robot_v3/deploy/export_student_g2t8_20261224_011915_20261224_015401
 ```
 
-打開 http://127.0.0.1:8793。加 `--selftest` 會改跑固定的搖桿動作並檢查結果（約 1 分半），不開網頁。
+上面的匯出是 `steer-v1`（舊代號 g2t8）。打開 http://127.0.0.1:8793。加 `--selftest` 會改跑固定的搖桿動作並檢查結果（約 1 分半），不開網頁。
 
 | 操作 | 機器人 |
 |---|---|

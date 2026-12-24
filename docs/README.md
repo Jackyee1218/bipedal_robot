@@ -7,6 +7,8 @@
 
 | 想知道 | 看這裡 |
 |---|---|
+| **怎麼操控實體機器人**（燒錄、板鍵、藍牙、停止、故障） | [`deploy/OPERATION.md`](../deploy/OPERATION.md) |
+| **有哪些模型可以用、檔案在哪、舊代號對照** | [`deploy/models/README.md`](../deploy/models/README.md) |
 | 目前做到哪、下一步、各階段狀態 | [`progress.md`](progress.md) |
 | 還沒解決的問題、待實物確認的項目 | [`backlog.md`](backlog.md) |
 | 為什麼這樣決定 | [`decisions.md`](decisions.md) |
@@ -23,6 +25,8 @@
 
 ## 寫文件的規則
 
+- **操作方式**：只寫在 `deploy/OPERATION.md`，其他 README 連過去，不重複寫步驟。
+- **模型名稱**：對外用 `straight-v1`、`steer-v1`；歷史紀錄中的訓練代號不改。
 - **計畫與狀態**：只改 `progress.md`。完成一個可驗證的步驟就更新狀態；舊內容移到 Archive，前面保持精簡。
 - **新發現的問題**：加到 `backlog.md`（不論領域），附日期、現象的數字或 run 路徑；解決後改狀態，不刪除。
 - **使用者確認的決定**：加一列到 `decisions.md`；推翻時新增一列並標記舊列被取代。

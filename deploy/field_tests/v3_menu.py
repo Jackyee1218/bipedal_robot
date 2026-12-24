@@ -8,17 +8,20 @@ import sys
 from pathlib import Path
 
 from gamepad import find_pad
-from hanging_test import MODELS, model_build
+from hanging_test import MODELS, RELEASED, model_build
 
 ROOT = Path(__file__).resolve().parents[2]
 HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
-MODEL_CHOICES = ("g2r", "g2t8", "g2t4", "g2t2", "g2c", "v3r5")
+OLD_MODELS = ("g2t4", "g2t2", "g2c", "v3r5")  # only with "v3_test.cmd --old"
+MODEL_CHOICES = (*RELEASED, *(OLD_MODELS if "--old" in sys.argv[1:] else ()))
+STATUS = {"frozen": "已凍結，實機驗證可直走，不會轉向，不支援藍牙", "experimental": "測試中，實機未通過：前進會抖；可轉向，支援 Xbox 藍牙"}
 DEFAULT_SECONDS = 1
 
 MENU = """
 ================ robot v3 實機測試 ================
- 模型 {model}，韌體 {build}
+ 模型 {model}（{status}）
+ 韌體 {build}
  1  檢查板子、IMU 和 10 顆馬達（扭矩關閉）
  2  懸空走路
  3  地上走路
@@ -26,8 +29,8 @@ MENU = """
  g  測試手把（不會動到機器人）
  i  IMU 水平校正（不會開關扭矩）
  p  練習 IMU 校正（不用接機器人）
- m  切換模型（g2r → g2t8 會轉向 → g2t4 → g2t2 舊版轉向 → g2c → v3r5）
- b  設定板上按鍵和 Xbox 直連，編譯並選擇是否燒錄（g2r／g2t8／g2t4／g2t2／g2c）
+ m  切換模型（straight-v1 直走／steer-v1 轉向與藍牙）
+ b  設定板上按鍵（steer-v1 另有 Xbox 藍牙），編譯並選擇是否燒錄（需要工具鏈）
  q  離開
 """
 
@@ -84,7 +87,7 @@ def build_model(model: str) -> str | None:
                 break
             print("請按 Enter、輸入 n 或 q。")
         if ble != "n":
-            vx = ask_setting("Xbox 前進速度（m/s）", 0.05, profile["vx_range"])
+            vx = ask_setting("Xbox 前進速度（m/s）", profile["vx"], profile["vx_range"])
             if vx is None:
                 return None
             freq = ask_setting("Xbox 步頻（Hz）", profile["freq"], profile["freq_range"])
@@ -139,7 +142,9 @@ def run(model: str, build: str, stage: str, *args: str, watch: str | None = None
 
 def check(model: str, build: str) -> None:
     if run(model, build, "check", watch="NEEDS FLASH"):
-        answer = input(f"板上版本不同。要燒錄 {build} 嗎？(y/n) ").strip().lower()
+        print("燒錄前必須先關扭矩：燒錄不會關掉馬達，之後 STOP 也關不掉，只能拔電池（docs/backlog.md #47）。")
+        print("還站著就先托穩機身，關扭矩或拔掉電池。做法見 deploy/OPERATION.md 第 6 節。")
+        answer = input(f"板上版本不同。扭矩已關，要燒錄 {build} 嗎？(y/n) ").strip().lower()
         if answer == "y":
             run(model, build, "flash")
 
@@ -212,7 +217,7 @@ def level_imu(model: str, practice: bool = False) -> None:
     result = subprocess.run([sys.executable, "-u", script, *(["--practice"] if practice else [])], cwd=ROOT, env=ENV)
     if practice or result.returncode != 0:
         return
-    print("新校正要重新編譯並燒錄才會生效。燒錄前先托穩機身並關扭矩（手把 X）。")
+    print("新校正要重新編譯並燒錄才會生效。燒錄前先托穩機身並關扭矩，或拔掉電池。")
     if input(f"現在編譯 {model} 嗎？(y/n) ").strip().lower() == "y":
         built = build_model(model)
         if built:
@@ -225,7 +230,8 @@ def main() -> None:
     model = MODEL_CHOICES[0]
     while True:
         build = "20261215_211651" if model == "v3r5" else model_build(model)
-        print(MENU.format(model=model, build=build or "待編譯"))
+        status = STATUS.get(MODELS[model].get("status"), "舊測試版，代號 " + model)
+        print(MENU.format(model=model, status=status, build=build or "待編譯"))
         try:
             choice = input("請選擇 1、2、3、k、g、i、p、m、b 或 q。 ").strip().lower()
         except (EOFError, KeyboardInterrupt):

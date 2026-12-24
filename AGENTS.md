@@ -21,6 +21,8 @@
 | `docs/` | — | 跨領域文件：進度與計畫（`progress.md`）、待辦（`backlog.md`）、決策（`decisions.md`）、成果總表（`results.md`）、架構（`architecture.md`） | `docs/README.md` |
 | `archive/exp1_reference/` | — | 實驗一（封存） | `archive/exp1_reference/AGENTS.md` |
 
+- **操控實體機器人**：先完整閱讀 `deploy/OPERATION.md`（燒錄、板鍵、Xbox 藍牙、停止、故障），操作步驟只寫在那裡。
+- **可用的模型**：`deploy/models/README.md`（`models.json`）。對外名稱 `straight-v1`＝訓練代號 g2r（已凍結、實機可直走）、`steer-v1`＝g2t8（實機未通過）；歷史紀錄中的代號不改（`docs/decisions.md` #49）。
 - 依序相依：hardware → simulation → control（rule_based → flat_pipeline → sim2real）→ evaluation → deploy；實機發現的問題回饋到 hardware（新版模型）或 control（重新訓練）。各階段狀態與下一步見 `docs/progress.md`。
 - 程式資料夾與輸出資料夾一一對應：`outputs/robot_v<N>/{hardware, simulation, control/{rule_based, flat_pipeline, sim2real}, evaluation/generalization, deploy}/`。
 - 沿革：2026-10-09 以前為 `01_robot_construction`、`02_rule_based`、`03_training_pipeline`、`04_sim2real`；2026-10-09 為 `01_`–`04_generalization`；2026-10-15 重整為上表。舊 run 的 `config.yaml`／`stats.json` 中的路徑是歷史紀錄，不改寫。
@@ -34,6 +36,8 @@
 
 | 內容 | 寫在哪裡 |
 |---|---|
+| 實機操作方式 | `deploy/OPERATION.md` |
+| 可用模型的名稱、狀態、檔案位置 | `deploy/models/` |
 | 計畫、狀態、下一步 | `docs/progress.md`（完成一個可驗證的步驟就更新；舊內容移到 Archive） |
 | 尚未解決的問題、待實物確認（所有領域） | `docs/backlog.md`（附日期、數字或 run 路徑；解決後改狀態，不刪除） |
 | 使用者確認的決定 | `docs/decisions.md`（一筆一列；推翻時新增一列，舊列標「被 #N 取代」） |

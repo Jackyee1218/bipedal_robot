@@ -254,13 +254,13 @@ def session(b, folder: Path, phone: tuple[float, float] | None, check_only: bool
         print(f"板子目前沒有在用外接的 MPU6050（回報 {info['chip']}、imu={info['imu']}），這支程式無法校正。")
         return 1
     if info["state"] in ("WALK", "INIT"):
-        print("機器人正在動。請先按手把 B 回站姿，再重新執行。")
+        print("機器人正在動。請先讓他回站姿（板鍵短按一下，或手把 B），再重新執行。")
         return 1
     print(f"已連上板子，韌體 {info['build']}，狀態 {info['state']}。")
     if board_matrix(folder, info["build"])[1]:
         print("注意：上次校正後還沒燒錄新韌體，板子用的仍是舊校正。這次會從舊校正重新算，不會修正兩次。")
     print("\n【步驟 1／4】鎖緊 IMU，讓機器人站好")
-    print("  檢查 IMU 有沒有鬆動。手把按 A 進站姿，雙腳踩平不動。這支程式不會開關扭矩。")
+    print("  檢查 IMU 有沒有鬆動。板鍵短按一下（或手把按 A）進站姿，雙腳踩平不動。這支程式不會開關扭矩。")
     if phone:
         print("  （練習：這一步不用做）")
     ask("  好了按 Enter（隨時可輸入 q 離開） ")

@@ -13,7 +13,7 @@
 ```
 
 - 每次執行建立 `outputs/robot_v2/deploy/sessions/<時間>/`：`console.log`（所有收發）、`telemetry.csv`（`TELEM 1` 時的每週期資料，欄位見程式開頭的 `HEADER`；韌體 0.2 起 85 欄）。
-- **Ctrl-C 或程式結束時一定會送 `STOP`**，扭矩會關掉、機器人不再被支撐，測試前先扶好或吊好。
+- **Ctrl-C 或程式結束時一定會送 `STOP`**，扭矩會關掉、機器人不再被支撐，測試前先扶好或吊好。例外：剛燒錄完、馬達仍有扭矩時 `STOP` 無效，要拔電池（`docs/backlog.md` #47）。
 
 ## 走完後取出紀錄：`pull_log.py`（2026-12-22）
 
@@ -23,7 +23,10 @@
 .venv_fw\Scripts\python.exe deploy\host\pull_log.py --label walk1
 ```
 
-存到 `outputs/robot_v3/deploy/sessions/<日期>_log_<label>/`：`run.csv`（25 Hz，最後 100 秒）與 `summary.txt`（每 5 秒的前傾、側傾、方向、誤差、電壓、溫度）。只送 `LOG`，不會開扭矩。目前只用假資料測過，還沒接實機。
+存到 `outputs/robot_v3/deploy/sessions/<日期>_log_<label>/`：`run.csv`（25 Hz，最後 100 秒）與 `summary.txt`（每 5 秒的前傾、側傾、方向、誤差、電壓、溫度）。只送 `LOG`，不會開扭矩。2026-12-23 起已在實機使用。
+
+- 顯示 `board not found` 時加 `--port COM3`（換成實際的埠）。
+- 顯示 `no answer` 時，通常是故障狀態還沒清除：先執行一次 `robot_cli.py`（結束時會送 `STOP`），再取紀錄。紀錄不會因此消失（`docs/backlog.md` #48）。
 
 ## 紀錄
 

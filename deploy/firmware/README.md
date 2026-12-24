@@ -1,4 +1,6 @@
-# deploy/firmware：芒果磚（RP2350）板上控制程式（robot v2）
+# deploy/firmware：芒果磚（RP2350）板上控制程式
+
+> 只要操控機器人，讀 [`deploy/OPERATION.md`](../OPERATION.md)。這份說明韌體的內部設計、指令與編譯。文中的 g2r＝`straight-v1`、g2t8＝`steer-v1`。
 
 在芒果磚 X4 上以 50 Hz 跑閉迴路：讀 10 顆伺服與 IMU、估測姿態、更新狀態機（固定站姿／學生模型），再同步寫入 10 顆目標位置。IMU 預設為 BMI270，也可在建置時選用 MPU6050。
 不依賴 Isaac；機器人相關的數字全部來自 `deploy/export` 產生的 `robot_config.h` 與 `policy_int8.h`。
@@ -34,6 +36,7 @@
 - **WALK**：步態時鐘從 0 開始，目標航向＝交接當下的航向；指令範圍限制在所燒錄模型的訓練範圍（`robot_config.h` 的 `CMD_VX_MAX`、`GAIT_FREQ_MIN/MAX`，2026-11-24 起由匯出程式寫入；v2ft 0–0.15 m/s、1.2–2.0 Hz，v2slow 0–0.08 m/s、0.8–1.2 Hz），`STATUS` 的 `MODEL` 行顯示目前模型與範圍。
 - **WALK → STAND**：0.5 秒平滑回到站姿（模擬中還沒測過）。
 - **停止並關扭矩（機器人不再被支撐！）**：傾斜 > 40°、任一伺服電壓 < 6.5 V、溫度 ≥ 60 °C、伺服狀態錯誤、關節超出極限 10°、追隨誤差 > 25° 連續 3 週期、讀取失敗連續 3 週期、推論輸出非有限值、迴圈超時連續 5 週期、USB 斷線、STOP／ESC／Ctrl-C。
+- **已知漏洞（`docs/backlog.md` #47）**：扭矩開著時燒錄或重開板子，馬達不會關，之後 `STOP` 也不會寫入馬達。燒錄前先關扭矩或拔電池。
 - **校正未確認前拒絕 INIT**：`robot_v2.json` 的 `verified` 是 false 時，韌體不會開扭矩。台架測試另外用 `-DALLOW_UNVERIFIED_CALIB=ON` 編譯。
 
 ### 板上 Key 1／Key 2（獨立操控）
@@ -43,7 +46,7 @@
 1. 在 `OFF` 時短按，通過伺服 ID、模式、扭矩、對位、IMU、電壓及狀態檢查後才進入預備站姿。
 2. 到達 `STAND` 後短按，倒數預設 3 秒，取得正常的 IMU 與伺服回授後才進入 `WALK`。
 3. 走路時短按，平滑回站姿並保留扭矩。
-4. 托穩後再短按，關閉扭矩。初始化中短按會關扭矩，倒數中短按會取消並留在站姿。故障時短按可清除故障，再按才開始新一輪檢查。
+4. 托穩後再短按，關閉扭矩。初始化中短按會關扭矩，倒數中短按會取消並留在站姿，之後再短按會關扭矩。故障時短按可清除故障，再按才開始新一輪檢查。
 
 建置時以 `BUTTON_WALK_VX`、`BUTTON_WALK_FREQ` 指定指令，步頻為 0 時停用按鍵操控。`BUTTON_COUNTDOWN_S` 預設 3 秒，`BUTTON_VSTOP` 預設 5.5 V，從按鍵初始化到停止或故障全程生效。USB 測試的門檻會在該輪結束後恢復。`STATUS` 會顯示目前門檻、按鍵參數與 IMU 型號。BOOT 供燒錄使用。
 
@@ -77,7 +80,7 @@ PC 端用 [`deploy/host/robot_cli.py`](../host/README.md) 送指令並記錄遙�
 
 可在 `WALK <vx> <freq> [clearance]` 行尾加上 `ZERO_HEADING`。該次 `WALK` 的策略航向誤差輸入固定為 0，實測航向、角速度與目標航向照常計算。下次 `WALK` 的航向修正預設開啟。進入 `WALK` 時，`WALK_HEADING` 行會記錄起步目標航向 `target_rad` 及 `zero_error=0|1`，不改變 `T` 行的欄位順序。
 
-### 轉向指令（2026-12-22，尚未上實機）
+### 轉向指令（2026-12-22）
 
 只有訓練過轉向的模型（匯出檔有 `HEADING_ERROR_CLIP`）才會真的轉；g2r 沒有這個定義，行為和以前相同。
 
@@ -92,9 +95,9 @@ PC 端用 [`deploy/host/robot_cli.py`](../host/README.md) 送指令並記錄遙�
 
 **柔和起步（2026-12-24）**：會轉向的模型進入 `WALK` 後，速度指令在 1 秒內由 0 加到設定值（`vx_ramp_ticks` 50 拍），搖桿、板鍵和 USB `WALK` 都適用；踏步滿 1 秒後改變速度則直接生效。g2t8 站著直接給全速時，模擬的隨機條件下有 4.5% 往前倒，1 秒加速為 0.2%。g2r 等不會轉向的模型行為不變。
 
-g2t8 韌體 `outputs/robot_v3/deploy/firmware_build/20261224_074458`（板鍵與 Xbox 都是 0.10 m/s、1.5 Hz，外接 MPU6050，5.5 V 停機，尚未上實機）。用 `v3_test.cmd` 走路時可按 A／D 轉 30°、S 原地踏步、W 前進。
+g2t8 韌體 `outputs/robot_v3/deploy/firmware_build/20261224_074458`（板鍵與 Xbox 都是 0.10 m/s、1.5 Hz，外接 MPU6050，5.5 V 停機）；目前發布的版本見 [`deploy/models/`](../models/README.md)。用 `v3_test.cmd` 走路時可按 A／D 轉 30°、S 原地踏步、W 前進。
 
-### 走路紀錄（2026-12-22，尚未上實機）
+### 走路紀錄（2026-12-22，實機已使用）
 
 不接 USB 走路時，韌體把資料記在 RAM：25 Hz、最多 2500 筆＝最後 100 秒（`src/runlog.h`，170 KB）。內容有前傾、側傾、方向與誤差、關節角、電壓、溫度。只在扭矩開啟時記錄，停止或故障後保留到下一次 `INIT`；**關電源就消失**，所以走完要先接 USB，再執行 [`deploy/host/pull_log.py`](../host/README.md)。指令是 `LOG`，只在扭矩關閉時可用。
 

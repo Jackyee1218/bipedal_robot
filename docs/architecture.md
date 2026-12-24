@@ -2,8 +2,8 @@
 
 ## 目標
 
-自行設計一台小型雙足機器人（每腿 4 DOF ＋ 2 DOF 主動尾巴、10 顆 Feetech HD-1910），在 Isaac Lab 中訓練直線行走，再 3D 列印成實體，在真實環境中走起來。
-**不做**：上半身、轉向與倒退（目前範圍）、依賴外部定位的控制。
+自行設計一台小型雙足機器人（每腿 4 DOF ＋ 2 DOF 主動尾巴、10 顆 Feetech HD-1910），在 Isaac Lab 中訓練行走，再 3D 列印成實體，在真實環境中走起來。
+**不做**：上半身、倒退走、依賴外部定位的控制。
 
 ## 主要模組（2026-10-15 使用者確認：依「是什麼」分層，虛實分開）
 
@@ -51,7 +51,7 @@ core/                   # interface.py、interface_v2.py、symmetry.py、robots/
 simulation/             # env/（環境、地形、場景版本）、metrics、rollout、影片；robot_assets/（URDF → USD、模擬檢查、usd/ 不進 git）
 control/                # rule_based/、flat_pipeline/、sim2real/（README ＋ log_robot_v<N>.md）
 evaluation/             # generalization/、load_analysis/
-deploy/                 # README（步驟）、test_log.md（實機紀錄）、export/（模型 → C 標頭）、firmware/（芒果磚 RP2350 韌體）、host/（PC 通用指令工具 robot_cli）、calibration/（校正檔）、actuator_bench/（單顆馬達測試）、field_tests/（整機懸空／平地測試）
+deploy/                 # README（步驟）、test_log.md（實機紀錄）、export/（模型 → C 標頭）、firmware/（芒果磚 RP2350 韌體）、host/（PC 通用指令工具 robot_cli）、calibration/（校正檔）、actuator_bench/（單顆馬達測試）、field_tests/（整機懸空／平地測試）、OPERATION.md（操作手冊）、models/（可用模型清單）
 archive/exp1_reference/ # 實驗一：shared/、scripts/、rule_based/、training_pipeline/、outputs/（不進 git）
 references/             # 唯讀
 tools/                  # isaacpy.cmd、urdf_inspect.py、bin/uv.exe（不進 git）
@@ -70,7 +70,7 @@ outputs/                # robot_v<N>/{hardware, simulation, control/{rule_based,
 
 ## 已知限制
 
-- 沒有 ankle roll 和 hip yaw：側向平衡靠尾巴與落腳點，轉向目前不做。
+- 沒有 ankle roll 和 hip yaw：側向平衡靠尾巴與落腳點，轉向靠支撐腳貼地旋轉（`steer-v1`，實機未通過）。
 - 沒有外部定位：側向位置無法修正。
 - 馬達參數隨機化範圍尚未實測（`backlog.md` #10）。
 - robot v2 原地抬腳上限只有 24 mm。
