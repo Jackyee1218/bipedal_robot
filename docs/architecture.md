@@ -70,7 +70,7 @@ outputs/                # robot_v<N>/{hardware, simulation, control/{rule_based,
 
 ## 已知限制
 
-- 沒有 ankle roll 和 hip yaw：側向平衡靠尾巴與落腳點，轉向靠支撐腳貼地旋轉（`steer-v1`，實機未通過）。
+- 沒有 ankle roll 和 hip yaw：側向平衡靠尾巴與落腳點，轉向靠支撐腳貼地旋轉（`steer-v1` 實機未通過，`steer-v2` 待實機測試）。
 - 沒有外部定位：側向位置無法修正。
 - 馬達參數隨機化範圍尚未實測（`backlog.md` #10）。
 - robot v2 原地抬腳上限只有 24 mm。

@@ -35,6 +35,12 @@ parser.add_argument("--init", type=str, default=None, help="Teacher checkpoint t
 parser.add_argument("--env_preset", default=None, help="Key of TeacherCfg.env_presets (robot v3: tight_vx).")
 parser.add_argument("--std", type=float, default=None, help="Exploration std after loading (default: override_std).")
 parser.add_argument("--mirror_coeff", type=float, default=None, help="Mirror loss weight (default: mirror_loss_coeff).")
+parser.add_argument("--actor_obs", choices=("policy", "student"), default="policy",
+                    help="student: fine-tune a deployable student (--init student.pt, 210 noisy inputs); the critic keeps the true state.")
+parser.add_argument("--no_mirror_batch", action="store_true", help="Mirror loss only, no mirrored samples in the PPO batch: with an "
+                    "exploration std of 0.06 a small left-right difference already spoils their importance ratios (g2u1-g2u4).")
+parser.add_argument("--desired_kl", type=float, default=None, help="Target KL of the adaptive learning rate (default: desired_kl).")
+parser.add_argument("--fix_std", action="store_true", help="Keep the exploration std constant (penalties on uneven targets shrink it otherwise).")
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 app = AppLauncher(args_cli).app
@@ -64,7 +70,7 @@ def runner_cfg(t, a, max_iterations: int) -> RslRlOnPolicyRunnerCfg:
     return RslRlOnPolicyRunnerCfg(
         seed=t.seed, device="cuda:0", num_steps_per_env=t.num_steps_per_env, max_iterations=max_iterations,
         save_interval=args_cli.save_interval or t.save_interval, experiment_name="exp2_sim2real_teacher", empirical_normalization=False,
-        obs_groups={"actor": ["policy"], "critic": ["critic"]}, clip_actions=None,
+        obs_groups={"actor": [args_cli.actor_obs], "critic": ["critic"]}, clip_actions=None,
         actor=RslRlMLPModelCfg(hidden_dims=list(a.hidden_dims), activation=a.activation, obs_normalization=a.obs_normalization,
                                distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=t.init_std)),
         critic=RslRlMLPModelCfg(hidden_dims=list(t.critic_hidden_dims), activation=a.activation, obs_normalization=True),
@@ -73,7 +79,7 @@ def runner_cfg(t, a, max_iterations: int) -> RslRlOnPolicyRunnerCfg:
             entropy_coef=t.entropy_coef, num_learning_epochs=t.num_learning_epochs, num_mini_batches=t.num_mini_batches,
             learning_rate=t.learning_rate, schedule=t.schedule, gamma=t.gamma, lam=t.lam, desired_kl=t.desired_kl,
             max_grad_norm=t.max_grad_norm,
-            symmetry_cfg=RslRlSymmetryCfg(use_data_augmentation=True, use_mirror_loss=True,
+            symmetry_cfg=RslRlSymmetryCfg(use_data_augmentation=not args_cli.no_mirror_batch, use_mirror_loss=True,
                                           data_augmentation_func="sim2real.symmetry:augment",
                                           mirror_loss_coeff=t.mirror_loss_coeff) if t.symmetry else None),
     )
@@ -127,6 +133,8 @@ def main():
         t.symmetry = True
     if args_cli.mirror_coeff is not None:
         t.mirror_loss_coeff = args_cli.mirror_coeff
+    if args_cli.desired_kl is not None:
+        t.desired_kl = args_cli.desired_kl
     total = args_cli.max_iterations or t.max_iterations
     env = make_env(pipe, t.scenario, args_cli.num_envs or t.num_envs, pipe.collect.episode_s, t.seed, record=False,
                    obs_version=2, push_interval_s=t.push_interval_s, push_speed=t.push_speed)
@@ -148,8 +156,10 @@ def main():
             setattr(obj, name, v)
     if args_cli.std is not None:
         t.override_std = args_cli.std
-    out = run_dir(env.rb, "teacher", args_cli.tag)
+    out = run_dir(env.rb, "teacher" if args_cli.actor_obs == "policy" else "studentrl", args_cli.tag)
     agent_cfg = handle_deprecated_rsl_rl_cfg(runner_cfg(t, pipe.actor, total), metadata.version("rsl-rl-lib"))
+    if args_cli.actor_obs == "student" and not args_cli.init:
+        raise ValueError("--actor_obs student needs --init <student.pt>")
     if args_cli.init:
         init_path, diff = Path(args_cli.init), 0.0
     else:
@@ -180,6 +190,8 @@ def main():
         runner.learn(num_learning_iterations=warm, init_at_random_ep_len=True)
         for prm in actor.parameters():
             prm.requires_grad_(True)
+        if args_cli.fix_std:
+            actor.distribution.std_param.requires_grad_(False)
         runner.alg.learning_rate = t.learning_rate
         for g in runner.alg.optimizer.param_groups:
             g["lr"] = t.learning_rate

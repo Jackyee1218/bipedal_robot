@@ -85,3 +85,13 @@ tools\isaacpy.cmd deploy\export\record_golden.py --headless --export <匯出資�
   - 現在的韌體站的是預設站姿，g2r 訓練時也練過從預設站姿起步，可以直接測。韌體改站直立蹲的規格見 `control/sim2real/log_robot_v3.md` 12-18（之後再做）。
 - **12-23 g2t2 student 匯出**（`student_g2t2_20261222_230836`，會轉向，`docs/decisions.md` #45）：`outputs/robot_v3/deploy/export_student_g2t2_20261222_230836_20261223_001428`。`robot_config.h` 多了 `HEADING_ERROR_CLIP 0.5`（從 student 的 `config.yaml` 讀出；舊模型沒有這行，韌體就拒絕轉向指令）。int8 與 fp32 動作差最大 0.013（0.19°），int8 模擬閉迴路 75%／0% 跌倒，轉向到位率與原模型相同。
 - **12-23 g2t4 student 匯出**（`student_g2t4_20261223_193514`，變向較省力）：`outputs/robot_v3/deploy/export_student_g2t4_20261223_193514_20261223_195628`。int8 與 fp32 動作差最大 0.0145（0.21°），韌體主機測試全過。
+
+## 紀錄（2026-12-30）：`steer-v2`（g2u21mix）
+
+```powershell
+tools\isaacpy.cmd deploy\export\export_policy.py --student outputs/robot_v3/control/sim2real/g2/student_g2u21mix_20261230_224344/student.pt
+tools\isaacpy.cmd deploy\export\record_golden.py --headless --export <匯出資料夾> --student <同上> --scenario flat_turn_fast_v1 --vx 0.10 --freq 1.5
+```
+
+- 匯出 `export_student_g2u21mix_20261230_224344_20261230_224351`：int8 與 fp32 的關節目標最大差 0.14°；標準答案 4 台走 0.32–0.33 m、無跌倒；主機測試 fp32、int8 都通過。
+- `record_golden.py` 改成從站姿開始（`init_pose_offset=None`）：原本從蹲姿出生、第一拍動作為 0，膝蓋會一次跳 26° 而跌倒，實機沒有這種情況。這支程式在檢查失敗時仍可能回傳 0，要看輸出有沒有 `[golden] … distance`。

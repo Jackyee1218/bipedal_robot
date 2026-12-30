@@ -15,7 +15,7 @@
 | 查已知問題 | [`docs/backlog.md`](docs/backlog.md) |
 | 改程式、訓練、改機構 | [`AGENTS.md`](AGENTS.md)（工作規則，必讀），再讀該資料夾的 README |
 
-兩個可用的模型：**`straight-v1`**（舊代號 g2r）已凍結、實機可直走，用板上按鍵操控；**`steer-v1`**（舊代號 g2t8）會轉向、可用 Xbox 藍牙，但實機前進會抖，**還沒通過測試**。
+三個模型：**`straight-v1`**（舊代號 g2r）已凍結、實機可直走，用板上按鍵操控；**`steer-v2`**（舊代號 g2u21mix）會轉向、可用 Xbox 藍牙，**只在模擬中測過，還沒上實機**；**`steer-v1`**（舊代號 g2t8）是它的前一版，實機前進會抖，沒有通過。
 只操控機器人不需要 Isaac、GPU 或編譯工具鏈，有 Windows、Python 和 pyserial 就可以。
 `AGENTS.md` 中「commit 後直接 push 到 origin」是專案擁有者給自己電腦的授權；其他人的 agent 要推送前，先問過你的使用者與專案擁有者。
 
@@ -35,11 +35,12 @@
 | `references/` | — | 參考資料（唯讀）；組員的芒果磚交接包 zip 不再解壓進來，工具鏈解到 `tools/fw_toolchain/`（不進 git，`docs/decisions.md` #32） |
 | `outputs/` | — | 所有產出（預設不進 git，只有小的模型、匯出、韌體與實機紀錄進 git，見 [`docs/architecture.md`](docs/architecture.md)「outputs 白名單」），結構對應上表：`outputs/robot_v<N>/{hardware, simulation, control, evaluation, deploy}/`；數字總表在 [`docs/results.md`](docs/results.md) |
 
-## 目前狀態（2026-12-24）
+## 目前狀態（2026-12-30）
 
 - **robot v3**（目前使用）：v2 換上往外移的腳掌與較重的尾端，實機約 690 g，電池直接供電給伺服。
 - **`straight-v1`**：實機直走 3 m，已凍結。不會轉向，走久會慢慢偏。
-- **`steer-v1`**：模擬中通過大部分項目，實機不跌倒但會抖；原因已定位到模型，待重新訓練。
+- **`steer-v2`**：針對 `steer-v1` 的抖動重新訓練，模擬中通過部署門檻，等待第一次實機測試。
+- **`steer-v1`**：模擬中通過大部分項目，實機不跌倒但會抖。
 - **robot v1、v2**：較早的版本，資料保留（tag `robot-v1`、`robot-v2`）。
 
 完整的計畫、各階段狀態與重點結果見 [`docs/progress.md`](docs/progress.md)，各階段的數字見 [`docs/results.md`](docs/results.md)。

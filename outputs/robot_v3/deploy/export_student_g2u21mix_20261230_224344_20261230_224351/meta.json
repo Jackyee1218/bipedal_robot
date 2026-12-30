@@ -1,0 +1,95 @@
+{
+  "student": "outputs/robot_v3/control/sim2real/g2/student_g2u21mix_20261230_224344/student.pt",
+  "student_sha256": "42cccfa622240e4cf13fe0c4cbfc2bf5c3dfbcb239e6de5d2494d8f51b09fb2f",
+  "calibration": "deploy/calibration/robot_v3.json",
+  "calibration_sha256": "b4b55c8c8d07ac5edbfc84d84e96ba871f343117d5e8b32434c3ec0c0905cac6",
+  "calibration_verified": true,
+  "robot_version": 3,
+  "cmd_vx_range": [
+    0.05,
+    0.12
+  ],
+  "gait_freq_range": [
+    1.5,
+    2.0
+  ],
+  "clearance_range": [
+    0.0,
+    0.0
+  ],
+  "dims": [
+    210,
+    512,
+    256,
+    128,
+    10
+  ],
+  "activation": "elu",
+  "normaliser": "(x - mean) / (std + 0.01)",
+  "joint_order": [
+    "left_hip_roll",
+    "left_hip_pitch",
+    "left_knee",
+    "left_ankle_pitch",
+    "right_hip_roll",
+    "right_hip_pitch",
+    "right_knee",
+    "right_ankle_pitch",
+    "tail_yaw",
+    "tail_pitch"
+  ],
+  "servo_ids": [
+    5,
+    6,
+    3,
+    4,
+    1,
+    2,
+    7,
+    8,
+    9,
+    10
+  ],
+  "default_pos_rad": [
+    0.0,
+    -0.06283185307179587,
+    0.5934119456780721,
+    -0.5305800926062761,
+    0.0,
+    -0.06283185307179587,
+    0.5934119456780721,
+    -0.5305800926062761,
+    0.0,
+    0.0
+  ],
+  "weights_fp32_bytes": 1090560,
+  "weights_int8_bytes": 276264,
+  "int8_max_weight_error": [
+    0.004901142790913582,
+    0.003234684467315674,
+    0.0015362855046987534,
+    0.000528162345290184
+  ],
+  "int8_vs_fp32_action_abs_err": {
+    "max": 0.0096282958984375,
+    "mean": 0.001873899600468576
+  },
+  "int8_vs_fp32_target_err_deg_max": 0.13791517972089748,
+  "samples": 256,
+  "created": "2026-12-30T22:43:51",
+  "golden_rollout": {
+    "scenario": "flat_turn_fast_v1",
+    "envs": 4,
+    "steps": 252,
+    "stand_s": 1.0,
+    "walk_s": 4.0,
+    "vx": 0.1,
+    "freq": 1.5,
+    "distance_m": [
+      0.319,
+      0.325,
+      0.318,
+      0.329
+    ]
+  }
+}

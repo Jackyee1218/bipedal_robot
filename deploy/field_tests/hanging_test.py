@@ -69,7 +69,7 @@ MODELS = {  # robot version, firmware build, default WALK command (inside the mo
     "g2t4": {"robot": 3, "vx": 0.10, "freq": 1.5, "vx_range": (0.05, 0.10), "freq_range": (1.5, 2.0), "turns": True,
              "export": "export_student_g2t4_20261223_193514_20261223_195628"},
 }
-# Released models with their public names (straight-v1, steer-v1): deploy/models/models.json. The training codes still work.
+# Released models with their public names (straight-v1, steer-v1, steer-v2): deploy/models/models.json. The training codes still work.
 RELEASED = json.loads((ROOT / "deploy" / "models" / "models.json").read_text(encoding="utf-8"))
 MODELS.update(RELEASED)
 ALIASES = {m["code"]: name for name, m in RELEASED.items()}  # g2r -> straight-v1, g2t8 -> steer-v1
@@ -567,7 +567,7 @@ def main() -> None:
     ap.add_argument("stage", choices=["all", "check", "flash", "run", "report", "keys"])
     ap.add_argument("--mode", choices=["play", "walk"], default="play")
     ap.add_argument("--model", choices=sorted(MODELS), default="v2ft", type=lambda m: ALIASES.get(m, m),
-                    help="released: straight-v1 (= g2r), steer-v1 (= g2t8); the others are older test versions")
+                    help="released: straight-v1 (= g2r), steer-v1 (= g2t8), steer-v2 (= g2u18); the others are older test versions")
     ap.add_argument("--build", help="override the model's firmware_build/<name>")
     ap.add_argument("--port")
     ap.add_argument("--rate", type=float, default=0.5, help="play: 0.05-1.0")
@@ -606,7 +606,7 @@ def main() -> None:
     if a.zero_heading_error and a.mode != "walk":
         ap.error("--zero-heading-error needs --mode walk")
     if a.gamepad and (a.mode != "walk" or not profile.get("turns") or a.zero_heading_error):
-        ap.error("--gamepad needs --mode walk, a model that can turn (steer-v1, g2t2, g2t4) and normal heading correction")
+        ap.error("--gamepad needs --mode walk, a model that can turn (steer-v1, steer-v2, g2t2, g2t4) and normal heading correction")
     if a.tethered_floor and a.place != "floor":
         ap.error("--tethered-floor needs --place floor")
     if not 0.05 <= a.rate <= 1.0 or not (1 <= a.seconds <= 30 or a.seconds == 0) or (a.vstop is not None and not 5.5 <= a.vstop <= 7.0):

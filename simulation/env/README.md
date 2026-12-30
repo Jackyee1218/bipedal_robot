@@ -10,6 +10,7 @@
 | `terrain.py` | 地形產生：`graded_bumps`（分級凸起，`control/sim2real`）、`x_profile`（沿前進方向的斜坡／台階，`evaluation/generalization`） |
 | `scenarios.py` | 具名、帶版本的場景（訓練與驗收用 `SCENARIOS`，壓力測試用 `STRESS_V1`）與 `apply_scenario()` |
 | `stick_commands.py` | 隨機搖桿指令（連點、長推、左右、停下後再推），規則同 `deploy/stick_sim/` 的模式 4；由 `gait_var.stick` 開啟，預設關閉 |
+| `hardware_effects.py` | 實機誤差：感測延遲、關節間隙、機身隨機扭轉、左右摩擦不同等；由 `dr.hardware` 開啟，預設關閉（2026-12-30，重現 g2t8 實機抖動） |
 
 ## 和實驗一的差異
 
@@ -109,5 +110,8 @@
   - 轉向時的出力（2026-12-23，g2t3／g2t4）：獎勵 `yaw_rate_excess`、`effort_peak`，設定 `yaw_rate_free`、`effort_peak_free`、`heading_progress_cap`、`turn_cost_min_error`，預設都關閉。
   - 搖桿訓練（2026-12-24，g2t6–g2t8）：獎勵 `vx_avg_error`（1 秒平均的速度誤差）、`heading_error_abs`（卡在差一點的角度時持續扣分），設定 `effort_peak_friction_gain`（總扭矩上限隨摩擦放寬），預設都關閉。
   - `dr_fast_v5`：中等隨機化評估，含新的質量配置、零點與起步。
+  - 重新訓練 g2u（2026-12-30，`control/sim2real/log_robot_v3.md`「g2u」，全部預設關閉；每次修改後 g2t4 的 `flat_fast_v4` 都是 IDENTICAL）：
+    - 場景 `real_stick_train_v1`–`v10`（訓練，搖桿＋實機誤差）、`real_walk_v1`–`v3`、`real_stick_v1`–`v3`（評估）。v9 另加 `firmware_target_clip` 與 `ankle_stop_extra`；v10 另加 `clean_prob`、一半固定指令、指令上限 0.12 m/s。
+    - 獎勵：`cycle_change`、`tail_change`、`target_accel`（指令平順），`vx_progress`、`heading_error_far`（走得動、轉得完），`supply_current`（估計電流），`swing_lift`（抬腳高度），`feet_slip_straight`（直走時踩地腳的滑動），`sole_tilt`（踩地腳底側傾；`sole_tilt_min_cmd` 可限定只在有前進指令時計算）。
 
   起步站姿的選定見 `outputs/robot_v3/control/sim2real/g2/start_pose/README.md`。

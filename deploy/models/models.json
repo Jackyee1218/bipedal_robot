@@ -30,5 +30,21 @@
   "student": "outputs/robot_v3/control/sim2real/g2/student_g2t8_20261224_011915/student.pt",
   "export": "export_student_g2t8_20261224_011915_20261224_015401",
   "released_build": "20261224_113157"
+ },
+ "steer-v2": {
+  "code": "g2u21mix",
+  "status": "untested",
+  "validated_on_robot": false,
+  "summary": "steer-v1 retrained against the shaking (docs/backlog.md #46); simulation only, not yet on the robot",
+  "drive": ["xbox_ble", "board_key", "usb"],
+  "robot": 3,
+  "vx": 0.10,
+  "freq": 1.5,
+  "vx_range": [0.05, 0.10],
+  "freq_range": [1.5, 2.0],
+  "turns": true,
+  "student": "outputs/robot_v3/control/sim2real/g2/student_g2u21mix_20261230_224344/student.pt",
+  "export": "export_student_g2u21mix_20261230_224344_20261230_224351",
+  "released_build": "20261230_225801"
  }
 }

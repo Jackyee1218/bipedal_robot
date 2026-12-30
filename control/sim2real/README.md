@@ -35,6 +35,8 @@
 |---|---|
 | teacher PPO（第五輪的做法） | `tools\isaacpy.cmd control\sim2real\teacher_ppo.py --tag <名稱> --symmetry --reward_preset obs_lateral --scenario dr_rough_gait_train_v2 --init <teacher checkpoint> --max_iterations 1500` |
 | student 蒸餾 | `tools\isaacpy.cmd control\sim2real\student_distill.py --teacher <teacher model_*.pt> --tag <名稱> --symmetry --reward_preset obs_lateral --scenario dr_rough_gait_train_v2` |
+| student 直接微調（2026-12-30，g2u） | `tools\isaacpy.cmd control\sim2real\teacher_ppo.py --headless --actor_obs student --tag <名稱> --scenario <real_stick_train_vN> --reward_preset <g2uN> --env_preset <swing_g2uN> --symmetry --mirror_coeff 3.0 --std 0.06 --fix_std --save_interval 50 --init <student.pt>`；產出在 `studentrl_<名稱>_<日期>/` |
+| 同一條訓練線的檢查點取平均（2026-12-30） | `tools\isaacpy.cmd control\sim2real\average_checkpoints.py`：平均 actor 權重，存成新的 `student_<tag>_<date>/`，`config.yaml` 記錄來源（用法見檔案開頭） |
 | 固定集評估 | `tools\isaacpy.cmd control\sim2real\evaluate.py --scenario <場景> --agent student:<student.pt>`（`policy:<ckpt>` 也可；`--episodes 504` 加大樣本） |
 | 回歸檢查 | `evaluate.py --scenario flat_v1 --agent policy:<flat_pipeline 最終 model.pt> --compare <參考 stats.json>`（修改 `simulation/env` 後必跑，必須完全一致） |
 | 重新計分 | `tools\isaacpy.cmd control\sim2real\rescore.py <eval 資料夾…>`（sim-to-real 成功判定，不需要模擬；**門檻一律看這個**，`evaluate.py` 印出的 success 是 02／03 的舊判定） |

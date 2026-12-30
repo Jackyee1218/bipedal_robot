@@ -51,7 +51,9 @@ dst = out / "golden_rollout.bin"
 assert out.is_dir() and not dst.exists(), f"need an export folder without golden_rollout.bin: {out}"
 cfg = PipelineCfg()
 n = a.envs
-env = make_env(cfg, a.scenario, n, a.stand_s + a.walk_s + 2.0, 0, obs_version=2)
+# start in the standing pose, as the robot does after INIT: from the crouch start of the g2 scenarios the first zero action would straighten
+# the knees by 26 deg in one step and 7-17 % of the robots tip over, whatever the model (log_robot_v3.md section 20)
+env = make_env(cfg, a.scenario, n, a.stand_s + a.walk_s + 2.0, 0, obs_version=2, init_pose_offset=None)
 agent = load_agent_v2(f"student:{(ROOT / a.student).as_posix()}", env, cfg.actor, ROOT)
 env.reset()
 J = len(env.rb.ACTION_JOINT_NAMES)

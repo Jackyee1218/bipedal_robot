@@ -15,7 +15,8 @@ HT = str(ROOT / "deploy" / "field_tests" / "hanging_test.py")
 ENV = {**os.environ, "CUSTOM_BIPED_VERSION": "3", "PYTHONIOENCODING": "utf-8"}
 OLD_MODELS = ("g2t4", "g2t2", "g2c", "v3r5")  # only with "v3_test.cmd --old"
 MODEL_CHOICES = (*RELEASED, *(OLD_MODELS if "--old" in sys.argv[1:] else ()))
-STATUS = {"frozen": "已凍結，實機驗證可直走，不會轉向，不支援藍牙", "experimental": "測試中，實機未通過：前進會抖；可轉向，支援 Xbox 藍牙"}
+STATUS = {"untested": "只在模擬中測過，還沒上實機，請先懸空測試；可轉向，支援藍牙",
+          "frozen": "已凍結，實機驗證可直走，不會轉向，不支援藍牙", "experimental": "測試中，實機未通過：前進會抖；可轉向，支援 Xbox 藍牙"}
 DEFAULT_SECONDS = 1
 
 MENU = """
@@ -29,8 +30,8 @@ MENU = """
  g  測試手把（不會動到機器人）
  i  IMU 水平校正（不會開關扭矩）
  p  練習 IMU 校正（不用接機器人）
- m  切換模型（straight-v1 直走／steer-v1 轉向與藍牙）
- b  設定板上按鍵（steer-v1 另有 Xbox 藍牙），編譯並選擇是否燒錄（需要工具鏈）
+ m  切換模型（straight-v1 直走／steer-v1、steer-v2 轉向與藍牙）
+ b  設定板上按鍵（steer-v1、steer-v2 另有 Xbox 藍牙），編譯並選擇是否燒錄（需要工具鏈）
  q  離開
 """
 

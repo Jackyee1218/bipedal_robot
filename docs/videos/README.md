@@ -77,3 +77,14 @@
 | [`control/g2t2_vs_g2r_turn_right_20261222.mp4`](robot_v3/control/g2t2_vs_g2r_turn_right_20261222.mp4) | 走到一半往右轉 90°：g2r 不轉，g2t2 轉完再走 |
 | [`control/issue_g2r_lean_grows_with_heading_error_20261223.mp4`](robot_v3/control/issue_g2r_lean_grows_with_heading_error_20261223.mp4) | 問題：方向誤差隨時間變大時 g2r 前傾到約 3°，g2t2 約 0.3°（膝蓋零點偏 3.5°，兩邊方向誤差輸入都限制在 0.5 rad） |
 | [`control/issue_g2t2_fall_turning_in_first_step_20261223.mp4`](robot_v3/control/issue_g2t2_fall_turning_in_first_step_20261223.mp4) | 問題：起步第一步就邊走邊大轉 90° 會跌倒（64 台中 36%）；韌體改成先原地轉，且第一秒放寬方向誤差 |
+
+## robot v3 `steer-v2`（2026-12-30）
+
+「貼近實機的硬體誤差」是用 2026-12-24 實機紀錄配出的 48 組參數之一（選最接近中位數的第 26 組），兩個模型用同一組。
+
+| 影片 | 內容 |
+|---|---|
+| [`control/issue_steer-v1_1hz_swing_vs_steer-v2_20261230.mp4`](robot_v3/control/issue_steer-v1_1hz_swing_vs_steer-v2_20261230.mp4) | 問題：`steer-v1` 每秒左右擺一次、常停下來原地轉；`steer-v2` 擺動較小（直走） |
+| [`control/steer-v2_vs_steer-v1_real_errors_slalom_20261230.mp4`](robot_v3/control/steer-v2_vs_steer-v1_real_errors_slalom_20261230.mp4) | 同樣的硬體誤差，蛇行 |
+| [`control/issue_g2u18_slow_vs_steer-v2_20261230.mp4`](robot_v3/control/issue_g2u18_slow_vs_steer-v2_20261230.mp4) | 問題：第 18 輪平地推到底只有 6.9 cm/s，沒過部署門檻；`steer-v2` 8.0 cm/s |
+| [`control/steer-v2_square_20261230.mp4`](robot_v3/control/steer-v2_square_20261230.mp4) | `steer-v2` 走方形（平地、沒有硬體誤差） |

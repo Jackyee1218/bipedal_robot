@@ -18,6 +18,7 @@ from core import interface_v2 as itf2
 from ..metrics import WalkTracker
 from core.robots import get_robot
 from .biped_env_cfg import BipedWalkEnvCfg
+from .hardware_effects import HardwareEffects
 from .stick_commands import StickCommands
 
 
@@ -78,13 +79,14 @@ def _configure_rough_terrain(cfg: BipedWalkEnvCfg, rt: dict) -> None:
     from .terrain import GradedBumpsCfg, XProfileCfg
 
     # optional keys (evaluation/generalization stress tests): "profile" (ramp / steps along x, XProfileCfg fields), "bump_spacing",
-    # "exact" (difficulty fixed at 1 -> the bumps are exactly +-amplitude), "slope_threshold" (vertical step faces)
+    # "plane_levels" (the first k rows are an infinite plane instead of a mesh), "exact" (difficulty fixed at 1 -> the bumps are exactly +-amplitude), "slope_threshold" (vertical step faces)
     if "profile" in rt:
         sub = XProfileCfg(proportion=1.0, horizontal_scale=rt["horizontal_scale"], vertical_scale=0.001, **rt["profile"])
     else:
         sub = GradedBumpsCfg(proportion=1.0, amplitude_range=(0.0, float(rt["amplitude"])),
                              horizontal_scale=rt["horizontal_scale"], vertical_scale=0.001,
-                             bump_spacing=float(rt.get("bump_spacing", 0.1)))
+                             bump_spacing=float(rt.get("bump_spacing", 0.1)),
+                             plane_rows=int(rt.get("plane_levels", 0)), num_rows=int(rt["levels"]))
     gen = TerrainGeneratorCfg(
         size=tuple(rt["tile_size"]), border_width=1.0, num_rows=int(rt["levels"]), num_cols=int(rt["cols"]),
         horizontal_scale=rt["horizontal_scale"], vertical_scale=0.001, slope_threshold=rt.get("slope_threshold"),
@@ -162,6 +164,11 @@ class BipedWalkEnv(DirectRLEnv):
         self._init_runtime_randomisation()
         if self.cfg.gait_var.stick is not None:
             self._stick = StickCommands(self, self.cfg.gait_var.stick)
+        if self.cfg.dr.hardware is not None:
+            self._hw = HardwareEffects(self, self.cfg.dr.hardware)
+            if self.cfg.obs_version == 2:
+                self._foot_friction = self._read_foot_friction()
+        self._cycle = None  # rewards.cycle_change / target_accel: created on first use
         self._episode_sums = {k: torch.zeros(n, device=dev) for k in self.cfg.rewards.to_dict()}
         self._prev_heading = torch.zeros(n, device=dev)  # rewards.heading_progress
         self._vx_err_avg = torch.zeros(n, device=dev)  # rewards.vx_avg_error
@@ -175,6 +182,8 @@ class BipedWalkEnv(DirectRLEnv):
         self.cfg.terrain.num_envs = self.scene.cfg.num_envs
         self.cfg.terrain.env_spacing = self.scene.cfg.env_spacing
         self.terrain = self.cfg.terrain.class_type(self.cfg.terrain)
+        if self.cfg.dr.rough_terrain is not None and self.cfg.dr.rough_terrain.get("plane_levels"):
+            self.terrain.import_ground_plane("plane")
         self.scene.clone_environments(copy_from_source=False)
         if self.cfg.dr.rough_terrain is not None:
             # several robots share a tile: disable robot-robot collisions across envs (kept off on flat_v1 for
@@ -296,6 +305,10 @@ class BipedWalkEnv(DirectRLEnv):
         ang = torch.rand(len(ids), device=self.device) * 2 * math.pi
         vel[:, 0] += self.cfg.push_speed * torch.cos(ang)
         vel[:, 1] += self.cfg.push_speed * torch.sin(ang)
+        if self._hw is not None:
+            self._hw.push(vel)
+        if self._cycle is not None:
+            self._cycle["steady"][ids] = 0
         self.robot.write_root_velocity_to_sim_index(root_velocity=vel, env_ids=ids)
         self._next_push[ids] = t[ids] + torch.empty(len(ids), device=self.device).uniform_(*self.cfg.push_interval_s)
 
@@ -306,6 +319,8 @@ class BipedWalkEnv(DirectRLEnv):
         if self._stick is not None:  # gait_var.stick: level standing pose while the stick is released
             self.actions[:] = self._stick.blend(self.actions)
         new_target = itf.action_to_joint_targets(self.actions, self.default_leg_pos)
+        if self._hw is not None:
+            new_target = self._hw.clip_target(new_target)
         if self.cfg.dr.action_drop_prob is not None:  # missed bus writes keep the previous targets
             keep = torch.rand(self.num_envs, device=self.device) < self.cfg.dr.action_drop_prob
             keep &= self.episode_length_buf > 0
@@ -314,6 +329,8 @@ class BipedWalkEnv(DirectRLEnv):
             lim = self._rate_k[self.episode_length_buf.clamp_max(self._rate_k.numel() - 1)].unsqueeze(-1)
             new_target = self.q_target + (new_target - self.q_target).clamp(-lim, lim)
         self.q_target[:] = new_target
+        if self._hw is not None:
+            self._hw.control_step()
 
     def _apply_action(self):
         target = self.q_target if self._joint_offset is None else self.q_target + self._joint_offset
@@ -321,6 +338,8 @@ class BipedWalkEnv(DirectRLEnv):
             self._delay_hist = torch.roll(self._delay_hist, 1, dims=0)
             self._delay_hist[0] = target
             target = self._delay_hist[self._delay, torch.arange(self.num_envs, device=self.device)]
+        if self._hw is not None:
+            target = self._hw.physics_step(target)
         self.robot.set_joint_position_target_index(target=target, joint_ids=self.leg_ids)
 
     def _get_observations(self) -> dict:
@@ -361,11 +380,14 @@ class BipedWalkEnv(DirectRLEnv):
 
     def _observations_v2(self, clean: torch.Tensor) -> dict:
         """``core/interface_v2.py``: privileged teacher (true state + PRIV_FIELDS) and the noisy student history."""
-        noisy = clean if self._obs_noise is None else clean + self._obs_noise * torch.randn_like(clean)
+        seen = clean if self._hw is None else self._hw.sense(clean)
+        noisy = seen if self._obs_noise is None else seen + self._obs_noise * torch.randn_like(clean)
         if self._heading_bias is not None:
             noisy = noisy.clone()
             noisy[:, self.layout.slices()["heading_error"]] += self._heading_bias.unsqueeze(-1)
         noisy = self._sensor_errors(noisy)
+        if self._hw is not None:
+            noisy = self._hw.finish(noisy)
         # the clearance input carries the commanded apex only when it varies (gait_var.clearance_range); a fixed
         # clearance_target is a reward target, not an input (decisions.md #37: the real robot sends 0)
         c_obs = self.clearance_cmd if self.cfg.gait_var.clearance_range is not None else torch.zeros_like(self.clearance_cmd)
@@ -379,6 +401,9 @@ class BipedWalkEnv(DirectRLEnv):
         if self.terrain_level is not None:
             rt = self.cfg.dr.rough_terrain
             amp = float(rt["amplitude"]) * self.terrain_level.float() / max(1, int(rt["levels"]) - 1)
+            if rt.get("plane_levels"):
+                k = int(rt["plane_levels"])
+                amp = float(rt["amplitude"]) * (self.terrain_level - k + 1).clamp_min(0).float() / (int(rt["levels"]) - k)
         delay = (self._delay.float() * self.physics_dt) if self._delay is not None else torch.zeros(n, device=self.device)
         priv = torch.cat((self._foot_friction.unsqueeze(-1), self._mass_scale.unsqueeze(-1), self._gain_scale,
                           delay.unsqueeze(-1), amp.unsqueeze(-1), self.com_pos[:, 2:3],
@@ -469,6 +494,33 @@ class BipedWalkEnv(DirectRLEnv):
         err = (rel - self.cfg.swing_height_target * torch.sin(math.pi * s)) / self.cfg.sigma_swing_height
         return (torch.exp(-err * err) * in_swing.float()).sum(-1)
 
+    def _sole_low(self) -> torch.Tensor:
+        """World height of the lowest corner of each sole [m], shape [N, 2]."""
+        rb, d = self.rb, self.robot.data
+        if not hasattr(self, "_sole_corners"):
+            half_l, half_w, off = rb.FOOT_LENGTH_FWD, rb.FOOT_WIDTH / 2, rb.FOOT_LATERAL_OFFSET
+            c = [[[sx * half_l, s_ * off + sy * half_w, -rb.ANKLE_HEIGHT] for sx in (1, -1) for sy in (1, -1)] for s_ in (1.0, -1.0)]
+            self._sole_corners = torch.tensor(c, device=self.device).unsqueeze(0)  # [1, 2, 4, 3]
+        quat = d.body_link_quat_w.torch[:, self._foot_body_ids].unsqueeze(2).expand(-1, -1, 4, -1)  # xyzw
+        v = self._sole_corners.expand(quat.shape[0], -1, -1, -1)
+        t = 2.0 * torch.cross(quat[..., :3], v, dim=-1)
+        r = v + quat[..., 3:4] * t + torch.cross(quat[..., :3], t, dim=-1)
+        return d.body_link_pos_w.torch[:, self._foot_body_ids, 2] + r[..., 2].amin(-1)
+
+    def _swing_lift(self) -> torch.Tensor:
+        """Rate at which the swing feet reach new heights [m/s], shape [N]: per swing window (one per foot and gait cycle) it adds up to
+        min(highest clearance, swing_lift_target), whenever in the window that happens. Shuffling pays nothing."""
+        phase = self.gait_phase.unsqueeze(1) + torch.tensor([0.0, 0.5], device=self.device)
+        window = torch.remainder(phase - self.cfg.gait_swing_start, 1.0) < self.cfg.gait_swing_frac + self.cfg.swing_lift_lag
+        window = window & (self.gait_freq > 0).unsqueeze(1) & (self.episode_length_buf > 1).unsqueeze(1)
+        if not hasattr(self, "_lift_peak"):
+            self._lift_peak = torch.zeros(self.num_envs, 2, device=self.device)
+        z = self._sole_low()
+        peak = torch.maximum(self._lift_peak, (z - z.flip(-1)).clamp(0.0, self.cfg.swing_lift_target)) * window.float()
+        gain = (peak - self._lift_peak).clamp_min(0)
+        self._lift_peak = peak
+        return gain.sum(-1) / self.step_dt
+
     def _cp_margin_deficit(self) -> torch.Tensor:
         """In single support: min(max(cp_margin_target - margin, 0), 0.05) [m], else 0, shape [N]. margin = lateral distance
         of the capture point (whole-body CoM + v sqrt(z/g)) inside the inner edge of the stance sole, in the heading frame
@@ -530,6 +582,8 @@ class BipedWalkEnv(DirectRLEnv):
             terms["feet_gap"] = (c.feet_gap_target - self._feet_gap()).clamp_min(0)
         if w.feet_slip != 0.0:  # robot v3 round 2: stance feet sliding / pivoting
             terms["feet_slip"] = self._feet_slip()
+        if w.feet_slip_straight != 0.0:  # robot v3 g2u16
+            terms["feet_slip_straight"] = self._feet_slip() * ((self.heading_error.abs() < c.turn_cost_min_error) & (self.cmd_vx > c.feet_slip_straight_min_cmd))
         if w.torque_over_rated != 0.0:
             terms["torque_over_rated"] = (self.leg_torque.abs() - c.rated_torque).clamp_min(0).sum(-1)
         if w.joint_vel_near_cap != 0.0:
@@ -537,23 +591,36 @@ class BipedWalkEnv(DirectRLEnv):
             terms["joint_vel_near_cap"] = (self.leg_vel.abs() / cap - 0.8).clamp_min(0).sum(-1)
         if w.swing_height != 0.0:  # robot v3 round 5: clock-scheduled swing-foot height profile
             terms["swing_height"] = self._swing_height_match()
+        if w.swing_lift != 0.0:  # robot v3 g2u10
+            terms["swing_lift"] = self._swing_lift()
         if w.cp_margin != 0.0:  # robot v3 round 5: capture point over the stance sole in single support
             terms["cp_margin"] = self._cp_margin_deficit()
         if w.roll_excess != 0.0:  # robot v3 gait 2: torso roll beyond roll_free
             roll = torch.asin(self.projected_gravity[:, 1].clamp(-1.0, 1.0)).abs()
             terms["roll_excess"] = (roll - c.roll_free).clamp_min(0)
+        if w.sole_tilt != 0.0:  # robot v3 g2u19: vertical component of the foot's sideways axis
+            q = self.robot.data.body_link_quat_w.torch[:, self._foot_body_ids]  # xyzw
+            tilt = torch.asin((2.0 * (q[..., 1] * q[..., 2] + q[..., 3] * q[..., 0])).clamp(-1.0, 1.0)).abs()
+            terms["sole_tilt"] = ((tilt - c.sole_tilt_free).clamp_min(0) * self.foot_in_contact()).sum(-1) * (self.cmd_vx > c.sole_tilt_min_cmd)
         if w.pitch_excess != 0.0:  # robot v3 g2r: torso pitch beyond pitch_free (forward lean > 0)
             pitch = torch.asin(self.projected_gravity[:, 0].clamp(-1.0, 1.0)).abs()
             terms["pitch_excess"] = (pitch - c.pitch_free).clamp_min(0)
         if w.vx_avg_error != 0.0:  # robot v3 g2t6
             self._vx_err_avg += self.step_dt / (1.0 + self.step_dt) * (v[:, 0] - self.cmd_vx - self._vx_err_avg)
             terms["vx_avg_error"] = self._vx_err_avg.abs()
+            if w.vx_progress != 0.0:  # robot v3 g2u6
+                terms["vx_progress"] = v[:, 0].clamp(-0.4, 0.4) * ((self.cmd_vx > 0.02) & (self._vx_err_avg < 0))
         if w.heading_error_abs != 0.0:  # robot v3 g2t6
             terms["heading_error_abs"] = self.heading_error.abs().clamp_max(0.5)
+        if w.heading_error_far != 0.0:  # robot v3 g2u12: heading_progress pays the same for a slow turn as for a fast one
+            terms["heading_error_far"] = (self.heading_error.abs() - c.heading_progress_deadband).clamp(0.0, 0.4)
         if w.heading_progress != 0.0:  # robot v3 g2t: angle turned towards the target of this step (before any resample)
             target = self.heading_error + self.heading
             before = itf.wrap_angle(target - self._prev_heading).abs()
-            terms["heading_progress"] = (before - self.heading_error.abs()) / self.step_dt
+            after = self.heading_error.abs()
+            if c.heading_progress_deadband != 0.0:  # robot v3 g2u6: correcting small errors pays nothing
+                before, after = (before - c.heading_progress_deadband).clamp_min(0), (after - c.heading_progress_deadband).clamp_min(0)
+            terms["heading_progress"] = (before - after) / self.step_dt
             if c.heading_progress_cap is not None:
                 terms["heading_progress"] = terms["heading_progress"].clamp_max(c.heading_progress_cap)
             self._prev_heading[:] = self.heading
@@ -567,15 +634,52 @@ class BipedWalkEnv(DirectRLEnv):
             if c.effort_peak_friction_gain != 0.0:
                 free = free + c.effort_peak_friction_gain * (self._foot_friction - 0.5).clamp_min(0)
             terms["effort_peak"] = (self.robot.data.applied_torque.torch.abs().sum(-1) - free).clamp_min(0) * counts
+        if w.supply_current != 0.0:  # robot v3 g2u7: supply current = winding current x duty, summed over the servos that draw power
+            stall_a, stall_t, free_v = c.servo_stall
+            load = self.leg_torque / stall_t
+            amps = (stall_a * load * (load + self.leg_vel / free_v).clamp(-1.0, 1.0)).clamp_min(0).sum(-1)
+            terms["supply_current"] = (amps - c.supply_current_free).clamp_min(0)
         if w.tail_motion != 0.0:  # robot v3 gait 2: tail swing amplitude (the last two action joints are the tail)
             tail = self.leg_pos[:, -2:] - self.default_leg_pos[:, -2:]
             terms["tail_motion"] = torch.square(tail[:, 0]) + torch.square(tail[:, 1] - c.tail_pitch_ref)
+        if w.cycle_change != 0.0 or w.target_accel != 0.0 or w.tail_change != 0.0:  # robot v3 g2u: even steps
+            terms["cycle_change"], terms["target_accel"], terms["tail_change"] = self._target_evenness()
         reward = torch.zeros_like(self.cmd_vx)
         for k, val in terms.items():
             r = getattr(w, k) * val * self.step_dt
             self._episode_sums[k] += r
             reward += r
         return reward
+
+    def _target_evenness(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """(squared change of the joint targets against the same gait phase one cycle earlier [rad^2, sum over joints], squared second
+        difference of the targets [rad^2], |change against one cycle earlier| of the two tail targets [rad]). The first is what "irregular" means on the robot logs; it counts only when the speed,
+        frequency and heading commands were unchanged for one cycle + 0.5 s, and not within that time after a push."""
+        n, dev, size = self.num_envs, self.device, 64
+        if self._cycle is None:
+            z = torch.zeros(n, device=dev)
+            self._cycle = {"hist": self.q_target.unsqueeze(0).repeat(size, 1, 1), "ptr": 0, "steady": torch.zeros(n, dtype=torch.long, device=dev),
+                           "cmd": torch.stack((z, z, z), -1)}
+        c, ix = self._cycle, torch.arange(n, device=dev)
+        c["ptr"] = (c["ptr"] + 1) % size
+        c["hist"][c["ptr"]] = self.q_target
+        cmd = torch.stack((self.cmd_vx, self.gait_freq, self.target_heading), -1)
+        changed = ((cmd[:, :2] - c["cmd"][:, :2]).abs().amax(-1) > 1e-4) | (itf.wrap_angle(cmd[:, 2] - c["cmd"][:, 2]).abs() > 0.05)
+        changed |= (self.episode_length_buf <= 1) | (self.gait_freq < 0.5)
+        if self._stick is not None:
+            changed |= self._stick.active & (self._stick.pose_w > 0.0)
+        c["cmd"] = cmd
+        c["steady"] = torch.where(changed, torch.zeros_like(c["steady"]), c["steady"] + 1)
+        period = (1.0 / (self.gait_freq.clamp_min(0.5) * self.step_dt)).clamp(max=size - 2.0)
+        lo = period.floor()
+        f = (period - lo).unsqueeze(-1)
+        i = lo.long()
+        before = (1.0 - f) * c["hist"][(c["ptr"] - i) % size, ix] + f * c["hist"][(c["ptr"] - i - 1) % size, ix]
+        on = c["steady"] > period + 0.5 / self.step_dt
+        change = torch.square(self.q_target - before).sum(-1) * on
+        p = c["ptr"]
+        accel = torch.square(c["hist"][p] - 2.0 * c["hist"][(p - 1) % size] + c["hist"][(p - 2) % size]).sum(-1) * (self.episode_length_buf > 3)
+        return change, accel, (self.q_target - before)[:, -2:].abs().sum(-1) * on
 
     # ------------------------------------------------------------------ gait diversity (control/sim2real phase 3)
     def _init_gait_variation(self):
@@ -649,6 +753,7 @@ class BipedWalkEnv(DirectRLEnv):
             self._apply_mass_layout()
         if dr.foot_friction_low_mix is not None:
             self._apply_low_friction_mix()
+        self._hw = None  # dr.hardware, created after this
         self._rate_k = None
         if dr.target_rate_limit is not None:
             rl = dr.target_rate_limit
@@ -762,6 +867,8 @@ class BipedWalkEnv(DirectRLEnv):
             self.spawn_origins[env_ids, 2] = float(rt["spawn_z_abs"])
         else:
             self.spawn_origins[env_ids, 2] = o[:, 2] + float(rt.get("spawn_z", rt["amplitude"]))
+            if rt.get("plane_levels"):
+                self.spawn_origins[env_ids, 2] *= self.terrain_level[env_ids] >= int(rt["plane_levels"])
 
     def _reset_runtime_randomisation(self, env_ids: torch.Tensor):
         dr, k, dev = self.cfg.dr, len(env_ids), self.device
@@ -801,6 +908,8 @@ class BipedWalkEnv(DirectRLEnv):
             kx[:, 1, 0], kx[:, 2, 0], kx[:, 2, 1] = axis[:, 2], -axis[:, 1], axis[:, 0]
             s, c = torch.sin(angle).view(-1, 1, 1), torch.cos(angle).view(-1, 1, 1)
             self._imu_rot[env_ids] = torch.eye(3, device=dev) + s * kx + (1 - c) * (kx @ kx)
+        if self._hw is not None:
+            self._hw.reset(env_ids)
 
     # ------------------------------------------------------------------ reset
     def _reset_idx(self, env_ids: torch.Tensor | None):

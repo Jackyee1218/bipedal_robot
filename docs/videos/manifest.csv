@@ -55,3 +55,7 @@ robot_v3/control/issue_g2r_lean_grows_with_heading_error_20261223.mp4,outputs/ro
 robot_v3/control/issue_g2t2_fall_turning_in_first_step_20261223.mp4,outputs/robot_v3/control/sim2real/g2/remote_demo/g2t2_early_42/early_g2t2 甲_g2t2 乙.mp4,問題：起步第一步就邊走邊大轉 90° 會跌倒（64 台中 36%）；韌體改成先原地轉，且第一秒放寬方向誤差
 robot_v3/control/issue_g2t7_sway_vs_g2t8_20261224.mp4,outputs/robot_v3/control/sim2real/g2/g2t8_videos_20261224/straight_g2t7_g2t8.mp4,問題：g2t7 直走時左右搖晃約 ±10°，g2t8 約 ±5°
 robot_v3/control/g2t8_vs_g2t4_remote_slalom_20261224.mp4,outputs/robot_v3/control/sim2real/g2/g2t8_videos_20261224/slalom_g2t4_g2t8.mp4,同一組搖桿動作：g2t4 與 g2t8 蛇行
+robot_v3/control/issue_steer-v1_1hz_swing_vs_steer-v2_20261230.mp4,outputs/robot_v3/control/sim2real/g2/steer_v2_videos_20261230/real/straight_steer-v1_steer-v2.mp4,問題：貼近實機的硬體誤差下 steer-v1 每秒左右擺一次、常停下來原地轉；steer-v2 用同一組誤差（48 組中最接近中位數的一組）擺動較小
+robot_v3/control/steer-v2_vs_steer-v1_real_errors_slalom_20261230.mp4,outputs/robot_v3/control/sim2real/g2/steer_v2_videos_20261230/real/slalom_steer-v1_steer-v2.mp4,同一組搖桿動作與硬體誤差：steer-v1 與 steer-v2 蛇行
+robot_v3/control/issue_g2u18_slow_vs_steer-v2_20261230.mp4,outputs/robot_v3/control/sim2real/g2/steer_v2_videos_20261230/flat/straight_g2u18_steer-v2.mp4,問題：第 18 輪（g2u18）平地推到底只有 6.9 cm/s，沒過部署門檻；steer-v2 為 8.0 cm/s
+robot_v3/control/steer-v2_square_20261230.mp4,outputs/robot_v3/control/sim2real/g2/steer_v2_videos_20261230/flat/square_steer-v2.mp4,steer-v2 走方形（平地、沒有硬體誤差）

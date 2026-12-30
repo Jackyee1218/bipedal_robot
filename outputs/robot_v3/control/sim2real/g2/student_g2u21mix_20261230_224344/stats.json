@@ -1,0 +1,25 @@
+{
+  "averaged_from": {
+    "outputs/robot_v3/control/sim2real/g2/student_g2t8_20261224_011915/student.pt": "46f599f7d73b08fd924ad78daa24e0f240e0acfe1b3c633c299d80719c159fc9",
+    "outputs/robot_v3/control/sim2real/g2/student_g2u21avg_20261230_215917/student.pt": "e9b3f6561f11bd61fa80e1b5a2eb737bbdb75762e9378e373783a9e8a718a430"
+  },
+  "weights": [
+    0.1,
+    0.9
+  ],
+  "max_abs_distance_to_mean": {
+    "obs_normalizer._mean": 0.0,
+    "obs_normalizer._var": 0.0,
+    "obs_normalizer._std": 0.0,
+    "distribution.std_param": 0.13500000536441803,
+    "mlp.0.weight": 0.10222232341766357,
+    "mlp.0.bias": 0.04686644673347473,
+    "mlp.2.weight": 0.09709291160106659,
+    "mlp.2.bias": 0.05007726326584816,
+    "mlp.4.weight": 0.07163751125335693,
+    "mlp.4.bias": 0.019052866846323013,
+    "mlp.6.weight": 0.037377145141363144,
+    "mlp.6.bias": 0.0027686506509780884
+  },
+  "created": "2026-12-30T22:43:44"
+}

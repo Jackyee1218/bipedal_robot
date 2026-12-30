@@ -22,6 +22,11 @@ def graded_bumps(difficulty: float, cfg: "GradedBumpsCfg") -> np.ndarray:
     rng = np.random.default_rng(cfg.seed_offset + int(difficulty * 1e6))
     w = round(cfg.size[0] / cfg.horizontal_scale)
     h = round(cfg.size[1] / cfg.horizontal_scale)
+    row = min(int(difficulty * cfg.num_rows), cfg.num_rows - 1)
+    if cfg.plane_rows:
+        if row < cfg.plane_rows:  # hidden below the infinite plane at z = 0
+            return np.full((w, h), round(-0.02 / cfg.vertical_scale), dtype=np.int16)
+        difficulty = (difficulty * cfg.num_rows - cfg.plane_rows) / (cfg.num_rows - cfg.plane_rows)
     amp = cfg.amplitude_range[0] + difficulty * (cfg.amplitude_range[1] - cfg.amplitude_range[0])
     nx = max(2, int(cfg.size[0] / cfg.bump_spacing) + 1)
     ny = max(2, int(cfg.size[1] / cfg.bump_spacing) + 1)
@@ -30,6 +35,11 @@ def graded_bumps(difficulty: float, cfg: "GradedBumpsCfg") -> np.ndarray:
     ys = np.linspace(0, cfg.size[1], ny)
     f = interpolate.RectBivariateSpline(xs, ys, coarse, kx=1, ky=1)
     hf = f(np.linspace(0, cfg.size[0], w), np.linspace(0, cfg.size[1], h))
+    if cfg.plane_rows:  # keep the lowest point 1 mm above the plane; the first bumpy row starts with a ramp (0.3 m) up from it
+        hf = hf + cfg.amplitude_range[1] + 0.001
+        if row == cfg.plane_rows:
+            ramp = np.clip(np.linspace(0, cfg.size[0], w) / 0.3, 0.0, 1.0)[:, None]
+            hf = (hf + 0.002) * ramp - 0.002
     return np.rint(hf / cfg.vertical_scale).astype(np.int16)
 
 
@@ -41,6 +51,10 @@ class GradedBumpsCfg(HfTerrainBaseCfg):
     bump_spacing: float = 0.1
     """Distance between independent height samples [m] (bumps of about one foot length)."""
     seed_offset: int = 0
+    plane_rows: int = 0
+    """The first ``plane_rows`` of ``num_rows`` terrain rows are a real plane (``rough_terrain["plane_levels"]``): on a mesh the soles
+    turn easily and catch, on a plane they grip with the whole surface (2026-12-30: g2u6 turned on one and not on the other)."""
+    num_rows: int = 1
 
 
 @height_field_to_mesh

@@ -222,6 +222,79 @@ def apply_v3_g2_profile(cfg: Sim2RealCfg) -> None:
     # torque limit while turning up to 2.24 N m at friction 1.2, because 3 % of the turns still stopped short.
     t.reward_presets["g2t8"] = {**t.reward_presets["g2t6"], "roll_excess": -80.0}
     t.env_presets["swing_g2t8"] = {**t.env_presets["swing_g2t7"], "effort_peak_friction_gain": 1.2}
+    # g2u (2026-12-30, scenario real_stick_train_v1, student fine-tuning with teacher_ppo.py --actor_obs student): steer-v1 shook on the
+    # robot. cycle_change: g2t8 pays 1.25 per s, g2r 0.15 (counted 27 % of the time). In this harder scenario g2t8 earned -1.5 per s, so
+    # falling early would have paid: alive 0.5 -> 5 and a fall costs 5 instead of 0.4 (with alive 3 the smoke run was still at -2 per s).
+    t.reward_presets["g2u1"] = {**t.reward_presets["g2t8"], "cycle_change": -150.0, "target_accel": -60.0, "alive": 5.0,
+                                "termination": -250.0}
+    # g2u1 (300 iterations) walked evenly (irregular 2.3 -> 0.95 deg) but at 1.4 cm/s and hardly turned: in the harder scenario the torque
+    # limit while turning, the slip and the evenness terms cost more than speed and turning paid. g2u2 on real_stick_train_v2 rebalances.
+    t.reward_presets["g2u2"] = {**t.reward_presets["g2u1"], "cycle_change": -60.0, "target_accel": -20.0, "alive": 3.0, "track_vx": 4.0,
+                                "heading_progress": 40.0, "effort_peak": -15.0, "feet_slip": -15.0}
+    t.env_presets["swing_g2u2"] = {**t.env_presets["swing_g2t8"], "effort_peak_free": 1.6, "sigma_vx": 0.05}
+    # g2u3 (from g2u2 model_299, real_stick_train_v3): speed 6.9 -> 5.3 cm/s was the only loss of g2u2 against g2t8
+    t.reward_presets["g2u3"] = {**t.reward_presets["g2u2"], "vx_avg_error": -110.0, "cycle_change": -100.0}
+    # g2u4 (real_stick_train_v4): g2u2 walks 5 cm/s in every condition, so the rewards chose it. Speed pays more, lean is free up to 2 deg.
+    t.reward_presets["g2u4"] = {**t.reward_presets["g2u3"], "track_vx": 6.0}
+    t.env_presets["swing_g2u4"] = {**t.env_presets["swing_g2u2"], "pitch_free": 0.035}
+    # g2u6 (real_stick_train_v5): no pay for correcting heading errors below 6 deg (the robot swings at 1 Hz through that loop), and a
+    # linear speed term: the 1 s average gave no clear credit, raising its weight did nothing (g2u2-g2u5 stay at 5-6 cm/s).
+    t.reward_presets["g2u6"] = {**t.reward_presets["g2u4"], "vx_avg_error": -60.0, "vx_progress": 80.0}
+    t.env_presets["swing_g2u6"] = {**t.env_presets["swing_g2u4"], "heading_progress_deadband": 0.105}
+    # g2u7: g2u6 beats g2t8 in everything but the supply current (walking p99.5 1.69 A against 1.39 A in real_stick_v2, hip push after
+    # touchdown), and turns 90 deg in 2.3 s, faster than needed.
+    t.reward_presets["g2u7"] = {**t.reward_presets["g2u6"], "supply_current": -20.0, "heading_progress": 25.0, "termination": -400.0}
+    # g2u8: g2u7 drew less but turned at 12 instead of 21 deg/s (stick, flat). Turning pays as before; the current counts from 0.25 A
+    # (flat walking peaks at 0.4 A, g2t8 0.27 A) and target jumps cost more (the hip push after touchdown).
+    t.reward_presets["g2u8"] = {**t.reward_presets["g2u7"], "heading_progress": 40.0, "supply_current": -25.0, "target_accel": -80.0}
+    t.env_presets["swing_g2u8"] = {**t.env_presets["swing_g2u6"], "supply_current_free": 0.25}
+    # g2u10: g2u6-g2u9 "marched" with both soles on the ground (clearance 0.0 mm; g2r 8.0, g2t8 3.7): standing still still earned
+    # 35-40 % of swing_height and none of the penalties. On a plane they could therefore hardly turn. swing_lift pays every new mm
+    # of a swing up to 7 mm, whenever it comes (a clocked version charged g2r two thirds of what shuffling cost: 90 ms of servo lag).
+    t.reward_presets["g2u10"] = {**t.reward_presets["g2u8"], "swing_lift": 400.0}
+    # g2u12: g2u11 lifts its feet but turned slower and slower (left 7, right 14 deg/s; g2t8 21/19): a slow turn earned the same
+    # heading_progress and cost only 1.3/s. heading_error_far charges the time spent more than 6 deg off (use --mirror_coeff 10).
+    t.reward_presets["g2u12"] = {**t.reward_presets["g2u10"], "heading_error_far": -12.0, "swing_lift": 300.0}
+    # g2u13: on a grippy plane turning like g2t8 earned 5.5/s more than turning like g2u12, but only 1/s with the training noise of 0.08:
+    # train with --std 0.05, pay more for turning, and ask for 5 mm of foot lift instead of 7 (fast turns keep the soles close to the ground).
+    t.reward_presets["g2u13"] = {**t.reward_presets["g2u12"], "heading_progress": 60.0, "vx_progress": 100.0, "swing_lift": 400.0}
+    t.env_presets["swing_g2u13"] = {**t.env_presets["swing_g2u8"], "swing_lift_target": 0.005}
+    # g2u14: g2u13 turns 22 deg/s both ways and walks 7.4 cm/s; less 1 Hz tail swing (1.7 deg, g2u12 0.5) and less current on grippy planes
+    # (turn peak 0.46 A, g2t8 0.32).
+    t.reward_presets["g2u14"] = {**t.reward_presets["g2u13"], "cycle_change": -160.0, "supply_current": -40.0}
+    # g2u15: replaying the shaking g2t8 log with the tail following the model's own targets: 1 Hz tail yaw g2t8 6.7 / 5.4, g2u14 3.3 / 2.5,
+    # g2r 2.2 / 0.5 deg. The squared cycle_change is weak at a few degrees; tail_change is linear. More pay for speed (g2u14 lost 1 cm/s).
+    t.reward_presets["g2u15"] = {**t.reward_presets["g2u14"], "tail_change": -50.0, "vx_progress": 130.0, "supply_current": -35.0}
+    # g2u16: fewer falls when the body is shaken (scenario real_stick_train_v8), starting from the mean of g2u14 / g2u15 checkpoints.
+    # Also less forward lean: they walk leaning 4 deg forward (g2t8 0.6), pitch_free 2 deg left most of it free.
+    t.reward_presets["g2u16"] = {**t.reward_presets["g2u15"], "termination": -1000.0, "pitch_excess": -60.0,
+                                    "feet_slip_straight": -60.0, "swing_lift": 400.0}
+    # ... and their stance feet slide 9-11 mm per step on a plane (g2t8 2.9, g2r 1.1). Lift target back to 7 mm: with realistic errors
+    # 10-13 % of the steps stayed under 3 mm (g2t8 58-88 %).
+    t.env_presets["swing_g2u16"] = {**t.env_presets["swing_g2u13"], "pitch_free": 0.0175, "swing_lift_target": 0.007}
+    # g2u17: g2u16 stopped turns in place 3-6 deg short (45 deg reached 56 %): feet_slip_straight also charged the last 8.6 deg of a turn.
+    # Now it counts only with a forward command. Less current and more speed (g2u16: 1.04 A p99 and 5.9 cm/s, avg1415 0.92 A and 6.15).
+    t.reward_presets["g2u17"] = {**t.reward_presets["g2u16"], "swing_lift": 300.0, "supply_current": -50.0, "vx_progress": 160.0}
+    t.env_presets["swing_g2u17"] = {**t.env_presets["swing_g2u16"], "feet_slip_straight_min_cmd": 0.02}
+    # g2u18: g2u17 was worse (45 deg reached 28 %, with the knees 3.5 deg off zero it stops > 10 deg short): the last 6 deg paid nothing and
+    # current cost more. Turns now pay down to 3 deg. Starts from the mean of avg1415 / g2u16 / g2u17 (45 deg 74 %, current 0.91 A).
+    t.reward_presets["g2u18"] = {**t.reward_presets["g2u17"], "swing_lift": 400.0, "supply_current": -40.0, "tail_change": -60.0}
+    t.env_presets["swing_g2u18"] = {**t.env_presets["swing_g2u17"], "heading_progress_deadband": 0.05}
+    # g2u19 (real_stick_train_v9, from the mean of g2u18): avg18 passed only 88 % of flat_fast_v4 (speed within 25 %; needed 95 %) and 63 % of
+    # dr_fast_v5 (g2t8 100 / 93). It crouches until the ankles reach their 60 deg range for 40 % of the gait, so the hips swing 17 deg
+    # instead of 26 and the steps are short; it also stands on the edge of its soles.
+    t.reward_presets["g2u19"] = {**t.reward_presets["g2u18"], "joint_limits": -100.0, "sole_tilt": -50.0, "track_vx": 8.0, "vx_progress": 200.0}
+    t.env_presets["swing_g2u19"] = {**t.env_presets["swing_g2u18"]}
+    # g2u20 (real_stick_train_v10, from 0.3 g2t8 + 0.7 g2u19): the ankles are free again (39 -> 4 % of the gait) but g2u19 still walks 6.9 cm/s;
+    # on a clean plane it earns as much as g2t8 (31 / 33 per s). The mix passes 100 % of flat_fast_v4 and 87 % of dr_fast_v5, with more
+    # 1 Hz tail (1.0 deg) and falls (1.8 / 4.7 %) than g2u19 (0.5; 1.1 / 3.0): those terms go up again together with the speed.
+    t.reward_presets["g2u20"] = {**t.reward_presets["g2u19"], "vx_progress": 240.0, "roll_excess": -120.0, "sole_tilt": -80.0, "tail_change": -80.0}
+    t.env_presets["swing_g2u20"] = {**t.env_presets["swing_g2u19"]}
+    # g2u21 (real_stick_train_v10, from the mean of g2u20 600-799): gate 100 / 94 %, 1 Hz tail 0.4 deg, but turns in place stop short again
+    # (45 deg reached 49 %; the firmware walks on only below 10 deg). While turning, sole_tilt and tail_change cost 3.7 per s and resting 10 deg
+    # off costs 1.5: the sole term now needs a forward command and the time spent off the target costs twice as much.
+    t.reward_presets["g2u21"] = {**t.reward_presets["g2u20"], "heading_error_far": -24.0, "tail_change": -65.0}
+    t.env_presets["swing_g2u21"] = {**t.env_presets["swing_g2u20"], "sole_tilt_min_cmd": 0.02}
 
 
 V3_G2_FLAT_FINAL = "outputs/robot_v3/control/flat_pipeline/g2/iter1_distill_20261216_093146/model.pt"

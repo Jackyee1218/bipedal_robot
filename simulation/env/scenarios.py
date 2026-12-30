@@ -445,3 +445,69 @@ SCENARIOS.update({
     "flat_stick_fast_v1": {**SCENARIOS["flat_turn_fast_v1"], "gait_var": {"stick": {}}},
     "dr_stick_fast_v1": {**SCENARIOS["dr_turn_fast_v1"], "dr": _STICK_DR, "gait_var": {"stick": {}}},
 })
+
+# "g2u" (2026-12-30, user: retrain steer-v1, which shook on the robot). hardware_effects.py: with these errors together the simulation
+# reproduces the order of the field logs (irregular targets g2r < g2t4 < g2t8; log_robot_v3.md 2026-12-30). Bumps up to 4 mm every
+# 5 cm stand for sole edges and floor joints; no curriculum, every robot keeps one of 8 heights.
+_HARDWARE = {"sensor_delay_phys_steps": (0, 5), "joint_vel_from_pos": True, "backlash": (0.0, 0.035), "kp_joint_spread": 0.15,
+             "joint_friction": (0.016, 0.08), "torque_xy": 0.04, "torque_z": 0.04, "heading_noise": 0.052, "gyro_noise": (0.0, 0.26),
+             "joint_pos_noise": (0.0, 0.0087), "foot_friction_lr": 0.3, "yaw_kick": 0.8}
+_FLOOR = {"amplitude": 0.004, "levels": 8, "cols": 32, "tile_size": (3.0, 9.6), "robots_per_tile": 128, "horizontal_scale": 0.05,
+          "bump_spacing": 0.05, "init_level_max": 7, "curriculum": False}
+_REAL_DR = {**_STICK_DR, "kp_scale": (0.6, 1.4), "kd_scale": (0.5, 2.5), "foot_friction": (0.12, 1.0), "action_delay_phys_steps": (2, 10),
+            "obs_noise_ang_vel": 0.03, "obs_noise_joint_pos": 0.003, "imu_tilt": (0.0, 0.105), "joint_offset": (0.0, 0.026),
+            "hardware": _HARDWARE, "rough_terrain": _FLOOR}
+_FLOOR_EVAL = {**_FLOOR, "cols": 8, "robots_per_tile": 64}
+SCENARIOS.update({
+    "real_stick_train_v1": {**SCENARIOS["dr_stick_fast_train_v1"], "dr": _REAL_DR},
+    "real_stick_v1": {**SCENARIOS["dr_stick_fast_v1"], "dr": {**_REAL_DR, "rough_terrain": _FLOOR_EVAL}},
+    "real_walk_v1": {**SCENARIOS["dr_turn_fast_v1"], "dr": {**_REAL_DR, "rough_terrain": _FLOOR_EVAL}},
+})
+
+# v2 (2026-12-30): servo ranges fitted to the 50 Hz floor logs. Real target -> position lag 42-52 ms, rms error hip pitch 1.9, knee 4.0,
+# ankle 2.2, tail yaw 3.5 deg (20261218_143533); the simulated g2r walk shows the same for kp x0.7-1.4, kd x0.3-1.2 and 25-45 ms of delay
+# in all (action + sensor). v1 (kd up to x2.5, up to 75 ms) was far slower than the robot and taught the policy to stand still.
+_HARDWARE_V2 = {**_HARDWARE, "sensor_delay_phys_steps": (0, 3), "backlash": (0.0, 0.021)}
+_REAL_DR_V2 = {**_REAL_DR, "kp_scale": (0.7, 1.4), "kd_scale": (0.3, 1.2), "action_delay_phys_steps": (3, 8), "hardware": _HARDWARE_V2}
+SCENARIOS.update({
+    "real_stick_train_v2": {**SCENARIOS["real_stick_train_v1"], "dr": _REAL_DR_V2},
+    "real_stick_v2": {**SCENARIOS["real_stick_v1"], "dr": {**_REAL_DR_V2, "rough_terrain": _FLOOR_EVAL}},
+    "real_walk_v2": {**SCENARIOS["real_walk_v1"], "dr": {**_REAL_DR_V2, "rough_terrain": _FLOOR_EVAL}},
+})
+
+# v3 (2026-12-30): v2 plus slow joint errors. g2u2 was even in simulation, but replaying the real g2t8 log through it still gave 5.8 deg of
+# irregular tail targets (g2r 1.5): it copied the wandering joint positions into its targets.
+_HARDWARE_V3 = {**_HARDWARE_V2, "joint_pos_drift": 0.06, "target_drift": 0.04}
+SCENARIOS["real_stick_train_v3"] = {**SCENARIOS["real_stick_train_v2"], "dr": {**_REAL_DR_V2, "hardware": _HARDWARE_V3}}
+
+# v4: v3 with half the joint wander and weaker yaw kicks. With v3 a third of the training episodes ended in a fall and the policy slowed down.
+_HARDWARE_V4 = {**_HARDWARE_V2, "joint_pos_drift": 0.03, "target_drift": 0.02, "yaw_kick": 0.5}
+SCENARIOS["real_stick_train_v4"] = {**SCENARIOS["real_stick_train_v2"], "dr": {**_REAL_DR_V2, "hardware": _HARDWARE_V4}}
+
+# v5: v4 with the friction and the yaw torque of the parameter sets for which g2r AND g2t8 both look like their robot logs (friction
+# 0.12-0.46, yaw torque 0.02-0.09 N*m): there the simulated g2t8 also swings its tail at 1 Hz (3.4 deg, robot 6.8, g2r 0.3 / 0.1).
+_HARDWARE_V5 = {**_HARDWARE_V4, "torque_z": 0.07, "torque_xy": 0.05}
+SCENARIOS["real_stick_train_v5"] = {**SCENARIOS["real_stick_train_v2"], "dr": {**_REAL_DR_V2, "foot_friction": (0.10, 0.9), "hardware": _HARDWARE_V5}}
+
+# v6: half of the robots on a real plane, half on the bumps. g2u1-g2u8 only knew the bump mesh, where the soles turn easily: on a plane g2u6
+# and g2u8 finished 45 / 90 / 180 deg turns in 64 / 58 % of the cases (g2t8 98 %). The robot logs fit both grounds equally well.
+_FLOOR_V6 = {**_FLOOR, "plane_levels": 4}
+SCENARIOS["real_stick_train_v6"] = {**SCENARIOS["real_stick_train_v5"], "dr": {**SCENARIOS["real_stick_train_v5"]["dr"], "foot_friction": (0.10, 1.0), "rough_terrain": _FLOOR_V6}}
+# v7: v6 with grippier soles (up to 1.2). There is no hip yaw joint, so every turn slides the soles: g2u12 turned 15 deg/s at friction
+# 0.2-0.5 but only 7.5 at 0.8-1.2 (g2t8 27 / 19).
+SCENARIOS["real_stick_train_v7"] = {**SCENARIOS["real_stick_train_v6"], "dr": {**SCENARIOS["real_stick_train_v6"]["dr"], "foot_friction": (0.10, 1.2)}}
+# v8: v7 with body torques up to 0.10 N*m about x and y (v5-v7: 0.05). Half of the falls of g2u14/g2u15 under the robot-matched conditions
+# came from 5 of 48 parameter sets; with torque_xy 0.039-0.095 they fell in 9.6 % of the runs, below that in 3.5 %.
+SCENARIOS["real_stick_train_v8"] = {**SCENARIOS["real_stick_train_v7"], "dr": {**SCENARIOS["real_stick_train_v7"]["dr"], "hardware": {**_HARDWARE_V5, "torque_xy": 0.10}}}
+# v9: v8 plus two differences between simulation and robot found on 2026-12-30: the firmware keeps the joint targets inside the joint range,
+# and the +-60 deg ankle range is no wall (g2u18 rested on it for 40 % of the gait; without it the results stayed the same).
+_JOINT_RANGE_REAL = {"firmware_target_clip": True, "ankle_stop_extra": 0.26}
+SCENARIOS["real_stick_train_v9"] = {**SCENARIOS["real_stick_train_v8"], "dr": {**SCENARIOS["real_stick_train_v8"]["dr"], "hardware": {
+    **SCENARIOS["real_stick_train_v8"]["dr"]["hardware"], **_JOINT_RANGE_REAL}}}
+# v10: v9 with half of the robots on sampled commands (3-6 s of steady walking; the random stick mostly gives short pushes), commands up to
+# 0.12 m/s and a quarter of the episodes without hardware errors: g2u policies stayed at 7 cm/s when the stick is held at 0.10 m/s.
+_V9 = SCENARIOS["real_stick_train_v9"]
+SCENARIOS["real_stick_train_v10"] = {**_V9, "cmd_vx_range": (0.05, 0.12), "gait_var": {**_V9["gait_var"], "stick": {"prob": 0.5}},
+                                     "dr": {**_V9["dr"], "hardware": {**_V9["dr"]["hardware"], "clean_prob": 0.25}}}
+for _k in ("real_stick", "real_walk"):  # evaluation on the same mixed floor
+    SCENARIOS[f"{_k}_v3"] = {**SCENARIOS[f"{_k}_v2"], "dr": {**SCENARIOS["real_stick_train_v6"]["dr"], "rough_terrain": {**_FLOOR_EVAL, "plane_levels": 4}}}

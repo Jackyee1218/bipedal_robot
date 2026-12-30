@@ -102,6 +102,20 @@ class RewardWeightsCfg:
     tail_motion: float = 0.0
     """dyaw^2 + (dpitch - ``tail_pitch_ref``)^2 [rad^2], d = from the default pose (robot v3 gait 2: small tail swing; PPO round 2 grew it 11.9 -> 14.5 deg).
     Only computed when weighted."""
+    cycle_change: float = 0.0
+    """Joint targets that differ from the previous gait cycle under unchanged commands (``_target_evenness``; robot v3 g2u: steer-v1
+    shook on the robot because it answered every small disturbance)."""
+    tail_change: float = 0.0  # like cycle_change, but |change| [rad] of the two tail targets: still pushes when only a few degrees are left (robot v3 g2u15)
+    target_accel: float = 0.0
+    vx_progress: float = 0.0  # forward speed [m/s] while a speed is commanded and the 1 s average is below it; linear, so every step gets its own credit (robot v3 g2u6)
+    supply_current: float = 0.0  # estimated battery current of all servos above supply_current_free [A] (robot v3 g2u7: under-voltage stops)
+    swing_lift: float = 0.0  # new height gained by a swing foot this step [m/s], up to swing_lift_target per swing (robot v3 g2u10: g2u6-g2u9 stopped lifting the feet)
+    heading_error_far: float = 0.0  # heading error beyond heading_progress_deadband [rad], up to 0.4: time pressure while turning (robot v3 g2u12)
+    sole_tilt: float = 0.0
+    """Sum over feet in contact of max(|sideways tilt of the sole| - ``sole_tilt_free``, 0) [rad] (robot v3 g2u19: g2u18 stood on the edge of
+    its soles, 2.3 deg, and lifted the foot twice; g2t8 0.2 deg). Only computed when weighted."""
+    feet_slip_straight: float = 0.0  # feet_slip while the heading error is below turn_cost_min_error: without hip yaw a turn has to slide the soles, straight walking does not (robot v3 g2u16)
+    """Squared second difference of the joint targets (jerky commands)."""
     gait_contact: float = 2.0
     """mean over feet of [contact state == clock schedule] (in the air inside the foot's swing window of the
     gait clock, on the ground outside it); added 2026-09-22 (user decision) because PPO drifted away from
@@ -181,6 +195,8 @@ class DomainRandCfg:
     """Joint-target rate limit of the firmware (``deploy/firmware/src/controller.c``) after every reset, in control
     steps: ``slow_dps`` [deg/s] for ``slow_ticks``, a smoothstep over ``ramp_ticks`` to ``fast_dps``. The policy still
     sees its raw action as ``last_action`` (as on the robot)."""
+    hardware: dict | None = None
+    """Sensor delay, gear play, disturbance torques, ... of the real robot (``hardware_effects.py``, 2026-12-30)."""
 
 
 @configclass
@@ -347,11 +363,19 @@ class BipedWalkEnvCfg(DirectRLEnvCfg):
     """[N m] added to ``effort_peak_free`` per unit of foot friction above 0.5 (robot v3 g2t7): turning in place scrubs the soles, so
     a grippy floor needs more torque; with one fixed limit g2t6 stopped turning above friction 0.6. 0 (default) = off."""
     turn_cost_min_error: float = 0.0
+    feet_slip_straight_min_cmd: float = -1.0  # m/s; feet_slip_straight counts only above this speed command (-1: always). Without it the last degrees of a turn in place cost too (robot v3 g2u17)
     """[rad] ``yaw_rate_excess`` and ``effort_peak`` count only while |heading error| is above this (robot v3 g2t4: without it the
     policy also walked at half speed to save torque); 0 (default) = always."""
     heading_progress_cap: float | None = None
+    heading_progress_deadband: float = 0.0  # rad; heading errors below this pay no heading_progress (robot v3 g2u6: 1 Hz tail-heading swing)
+    supply_current_free: float = 0.4  # A; ``supply_current`` lets this much through
+    swing_lift_target: float = 0.007  # m; ``swing_lift`` pays the lowest sole corner over the lowest corner of the other foot up to here
+    swing_lift_lag: float = 0.12  # gait cycles after the clocked swing window that still count (servo lag + delays, about 90 ms)
+    servo_stall: tuple[float, float, float] = (2.0, 1.47, 11.8)  # stall current [A], stall torque [N m], no-load speed [rad/s] at 6 V (HD-1910)
     """Largest progress rate ``heading_progress`` pays for [rad/s]; None (default) = no limit, the faster the better."""
     pitch_free: float = 0.035
+    sole_tilt_free: float = 0.0087
+    sole_tilt_min_cmd: float = -1.0  # sole_tilt counts only above this speed command [m/s]; -1 = always (robot v3 g2u21: turns in place stopped short)
     """[rad] torso pitch that ``pitch_excess`` lets through (2 deg)."""
     tail_pitch_ref: float = 0.0
     """[rad] tail pitch offset from the default pose around which ``tail_motion`` measures (the g2 teacher holds 0.314)."""
