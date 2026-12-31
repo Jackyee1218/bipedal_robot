@@ -104,6 +104,7 @@ typedef struct {
     float trick_v_margin;        /* [V] above v_min_stop */
     int trick_temp_margin;       /* [C] below temp_stop */
     float trick_lean_deg;        /* a trick is broken off when the trunk leans this much more than the trick asks for */
+    float switch_calm_s, switch_wait_s; /* switching to another trick: not moving for this long in the crouch in between, given up after the wait */
 } ctl_params;
 
 typedef struct {
@@ -135,6 +136,7 @@ typedef struct {
     float pend_vx, pend_freq, pend_clr;
     trick_player trick;          /* running trick, id 0 = none */
     float trick_lean0[2], trick_lean_due[2]; /* pitch, roll [rad]: measured at its start, averaged change it asks for */
+    bool trick_broken;           /* leaned too much: no switching, the robot must stand calmly first */
     float calm_time;             /* [s] standing calmly without interruption */
     const char *calm_why;        /* what interrupted it last */
     float calm_w[3], calm_g[3];  /* averaged angular velocity [rad/s] and gravity direction */
@@ -155,7 +157,8 @@ void ctl_walk_still(controller *c, bool still);
 float ctl_soft(const controller *c);
 bool ctl_cmd_stand(controller *c, const char **why);
 /* Trick TRICK_* while standing: in STAND, or in WALK after ctl_walk_still. Refused (with the reason) unless the robot has been calm
-   for p.calm_s. While c->trick.id is set, WALK is refused; STAND and STOP work at any time. */
+   for p.calm_s. During a trick, asking for another one leaves it: into the crouch, calm for p.switch_calm_s, then the new one.
+   While c->trick.id is set, WALK is refused; STAND and STOP work at any time. */
 bool ctl_cmd_trick(controller *c, int id, const char **why);
 void ctl_trick_cancel(controller *c); /* back to the standing pose within about a second */
 void ctl_cmd_stop(controller *c);

@@ -57,6 +57,8 @@ void ctl_default_params(ctl_params *p) {
     p->trick_v_margin = 1.0f;
     p->trick_temp_margin = 5;
     p->trick_lean_deg = 8.0f;
+    p->switch_calm_s = 0.2f;
+    p->switch_wait_s = 2.0f;
 }
 
 void ctl_init(controller *c) {
@@ -147,14 +149,15 @@ static void lean(const float *gravity, float *pitch_roll) {
 /* Why the robot is not standing calmly right now, NULL = it is. */
 static const char *restless(const controller *c, const ctl_sensors *s) {
     const ctl_params *p = &c->p;
-    if (c->trick.id) return "a trick is running";
+    const bool between = trick_waiting(&c->trick); /* two tricks: play_trick still compares the lean with the one at the start */
+    if (c->trick.id && !between) return "a trick is running";
     if (!(c->state == ST_STAND && c->t_state > c->ramp_s) && !(c->state == ST_WALK && c->still && c->still_w >= 1.0f)) return "not standing still";
     if (!s->ok) return "sensor";
     if (c->pending_walk || c->pending_stand || c->pending_stop) return "another command is waiting";
     if (s->v_min < p->v_min_stop + p->trick_v_margin) return "battery too low";
     if (s->temp_max > p->temp_stop - p->trick_temp_margin) return "servo too hot";
     for (int i = 0; i < 3; ++i) if (fabsf(c->calm_w[i]) > p->calm_gyro_deg_s * DEG) return "still moving";
-    if (c->calm_g[2] > -cosf(p->calm_tilt_deg * DEG) || c->calm_g[0] > sinf(p->calm_forward_deg * DEG)) return "leaning";
+    if (!between && (c->calm_g[2] > -cosf(p->calm_tilt_deg * DEG) || c->calm_g[0] > sinf(p->calm_forward_deg * DEG))) return "leaning";
     for (int j = 0; j < NUM_JOINTS; ++j) {
         if (!c->have_target || fabsf(s->q[j] - c->last_target[j]) > p->calm_track_deg * DEG) return "a joint is off its target";
     }
@@ -163,17 +166,23 @@ static const char *restless(const controller *c, const ctl_sensors *s) {
 
 bool ctl_cmd_trick(controller *c, int id, const char **why) {
     if (id <= TRICK_NONE || id >= TRICK_COUNT) { *why = "unknown trick"; return false; }
-    if (c->trick.id) { *why = "a trick is running"; return false; }
-    if (c->calm_time < c->p.calm_s) { *why = c->calm_why ? c->calm_why : "not standing still"; return false; }
     float now[NUM_JOINTS], crouch[NUM_JOINTS];
     for (int j = 0; j < NUM_JOINTS; ++j) {
         now[j] = c->last_target[j] - DEFAULT_POS[j];
         crouch[j] = STILL_DEG[j] * DEG;
     }
+    if (c->trick.id) {
+        if (c->trick_broken) { *why = "leaned too much"; return false; }
+        if (id == c->trick.id && !c->trick.cancelled) { *why = "already doing it"; return false; }
+        trick_switch(&c->trick, id, now);
+        return true;
+    }
+    if (c->calm_time < c->p.calm_s) { *why = c->calm_why ? c->calm_why : "not standing still"; return false; }
     static const float stance[NUM_JOINTS];
     trick_start(&c->trick, id, now, crouch, c->state == ST_WALK ? crouch : stance);
     lean(c->calm_g, c->trick_lean0);
     c->trick_lean_due[0] = c->trick_lean_due[1] = 0.0f;
+    c->trick_broken = false;
     return true;
 }
 
@@ -190,8 +199,15 @@ static void play_trick(controller *c, const ctl_sensors *s, float dt, float *tar
         lean(c->calm_g, now);
         for (int k = 0; k < 2; ++k) { /* the expected lean is averaged like the measured one, so both lag equally */
             c->trick_lean_due[k] += dt / (c->p.calm_filter_s + dt) * (c->trick.lean[k] - c->trick_lean_due[k]);
-            if (fabsf(now[k] - c->trick_lean0[k] - c->trick_lean_due[k]) > c->p.trick_lean_deg * DEG) ctl_trick_cancel(c);
+            if (fabsf(now[k] - c->trick_lean0[k] - c->trick_lean_due[k]) > c->p.trick_lean_deg * DEG) {
+                ctl_trick_cancel(c);
+                c->trick_broken = true;
+            }
         }
+    }
+    if (trick_waiting(&c->trick)) { /* between two tricks */
+        if (c->calm_time >= c->p.switch_calm_s) trick_go(&c->trick);
+        else if (c->trick.t >= c->trick.T + c->p.switch_wait_s) ctl_trick_cancel(c);
     }
     float pose[NUM_JOINTS];
     trick_step(&c->trick, fminf(dt, CONTROL_DT_S), pose);

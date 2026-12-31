@@ -22,7 +22,8 @@ typedef struct {
     float lean[2]; /* trunk pitch, roll that the trick asks for [deg] */
     float cmd_vx, target_heading, walk_heading0, t_state, countdown_left;
     int32_t torque, state, fault, turning, moving, armed, owned, age_ms, action, still, trick, trick_key, trick_cancelled, refused,
-        calm; /* a trick would be accepted now */
+        calm, /* a trick would be accepted now */
+        trick_broken; /* leaned too much */
 } shim_out;
 
 typedef struct {
@@ -142,6 +143,7 @@ static void step(robot *r, const shim_in *in, shim_out *out) {
     out->trick_key = r->ctl.trick.key;
     out->trick_cancelled = r->ctl.trick.cancelled;
     out->refused = refused;
+    out->trick_broken = r->ctl.trick.id && r->ctl.trick_broken;
     out->calm = r->ctl.calm_time >= r->ctl.p.calm_s;
 }
 

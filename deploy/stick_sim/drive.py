@@ -69,7 +69,7 @@ DT = env.step_dt
 EVENTS = {1: "A：慢慢站起來", 2: "A：開始倒數", 3: "開始踏步", 4: "倒數取消：搖桿要放在中間", 5: "B：回站姿", 6: "手把斷線：回站姿",
           7: "手把訊號中斷：回站姿", 8: "X：關扭矩"}
 TRICKS = {"BOW": "鞠躬", "DANCE": "跳舞", "LEAN_LEFT": "往左側身", "LEAN_RIGHT": "往右側身"}
-REFUSED = {"a trick is running": "上一個動作還沒做完", "not standing still": "還沒站定", "still moving": "身體還在晃", "leaning": "站歪了",
+REFUSED = {"already doing it": "正在做這個動作", "leaned too much": "剛剛歪太多，先站穩", "not standing still": "還沒站定", "still moving": "身體還在晃", "leaning": "站歪了",
            "a joint is off its target": "有關節還沒到位", "battery too low": "電壓太低", "servo too hot": "馬達太熱"}
 FAULTS = {2: "傾斜超過 40°（跌倒）", 5: "關節追不上目標", 6: "關節超出範圍"}
 
@@ -110,7 +110,7 @@ class Sim:
         self.q = env.leg_pos[0].clone()
         self.org = env.robot.data.root_link_pos_w.torch[0].clone()
         self.h0 = float(env.heading[0])
-        self.want_reset, self.push, self.amps, self.trick = False, None, 0.0, 0
+        self.want_reset, self.push, self.amps, self.trick, self.broken = False, None, 0.0, 0, False
         if text:
             self.say(t, text)
 
@@ -131,8 +131,10 @@ class Sim:
             why = shim.shim_refusal(0).decode()
             self.say(t, f"不做動作：{REFUSED.get(why, why)}")
         elif o.trick != self.trick:
-            self.say(t, f"動作：{TRICKS[shim.shim_trick_name(o.trick).decode()]}" if o.trick else "動作結束")
-        self.trick = o.trick
+            self.say(t, f"{'換成' if self.trick else '動作'}：{TRICKS[shim.shim_trick_name(o.trick).decode()]}" if o.trick else "動作結束")
+        if o.trick and o.trick_cancelled and not self.broken and o.action != 5:
+            self.say(t, "歪太多：動作自動中斷" if o.trick_broken else "推搖桿：停下動作" if math.hypot(x, y) >= 0.35 else "一直站不穩：不換動作了")
+        self.trick, self.broken = o.trick, bool(o.trick and o.trick_cancelled)
         if o.action in EVENTS:
             self.say(t, EVENTS[o.action])
         if o.fault and o.fault != fault:
@@ -157,7 +159,7 @@ class Sim:
                 "h0": self.h0, "heading": round(deg(h - self.h0), 1), "ref": round(deg(o.walk_heading0 - self.h0), 1) if walk else 0,
                 "target": round(deg(o.target_heading - self.h0), 1) if walk else None,
                 "err": round(deg(o.target_heading - h), 1) if walk else None, "amps": round(max(self.peak), 2), "still": o.still, "state": o.state,
-                "trick": TRICKS[shim.shim_trick_name(o.trick).decode()] if o.trick else "", "turning": o.turning, "moving": o.moving,
+                "trick": TRICKS[shim.shim_trick_name(o.trick).decode()] if o.trick else "", "trick_key": o.trick_key, "cancelled": self.broken, "turning": o.turning, "moving": o.moving,
                 "cmd": round(o.cmd_vx, 3), "age": o.age_ms, "armed": o.armed, "count": round(o.countdown_left, 1), "t_state": round(o.t_state, 1),
                 "stick": [round(x, 3), round(y, 3)], "pad": pad is not None, "vx": self.vx, "eid": self.eid, "events": self.events,
                 "lean": round(math.degrees(math.asin(max(-1, min(1, float(env.projected_gravity[0, 0]))))), 1)}
@@ -231,13 +233,28 @@ if a.selftest:  # scripted stick; a "report" only when the stick or a button cha
     done = {r["trick"] for r in log} - {""}
     check(len(done) == len(TRICK_BUTTONS) and log[-1]["state"] == 2 and not fell(), f"tricks from STAND: {sorted(done)}, falls {fell()}")
     plan = [*start, (9, 0., 1., 0), (12, 0., 0., 0), (12.3, 0., 0., TRICK_BUTTONS["BOW"]), (12.4, 0., 0., 0), (15, 0., 0., TRICK_BUTTONS["DANCE"]),
-            (15.1, 0., 0., 0), (16, 0., 1., 0), (32, 0., 0., 0)]
-    log = run(plan, 34)
+            (15.1, 0., 0., 0), (18, 0., 1., 0), (24, 0., 0., 0)]
+    log = run(plan, 26)
     texts = [e["text"] for e in sim.events]
     danced = [r["t"] for r in log if r["trick"]]
-    walked = math.hypot(*(p_ - q_ for p_, q_ in zip(at(32)["pos"][:2], at(danced[-1] if danced else 15)["pos"][:2])))
+    walked = math.hypot(*(p_ - q_ for p_, q_ in zip(at(24)["pos"][:2], at(danced[-1] if danced else 15)["pos"][:2])))
     check(any("不做動作" in x for x in texts) and danced and min(danced) >= 15, f"refused while stepping, accepted standing still: {texts}")
-    check(walked > 0.05 and not fell(), f"stick held during the dance: walks on afterwards ({walked:.2f} m), falls {fell()}")
+    check(danced and 18.5 < danced[-1] < 19.8 and walked > 0.1 and not fell(), f"stick pushed 3 s into the dance: over after {danced[-1] - 18:.1f} s, then walks {walked:.2f} m, falls {fell()}")
+    # another button during a trick: the other trick begins soon; the same one is ignored
+    asked = [(4, "DANCE"), (8, "BOW"), (10.5, "LEAN_LEFT"), (13, "LEAN_RIGHT"), (13.3, "LEAN_RIGHT"), (15.5, "DANCE")]
+    plan = [(0, 0., 0., 0), (.2, 0., 0., 1), (.3, 0., 0., 0)]
+    for t, n in asked:
+        plan += [(t, 0., 0., TRICK_BUTTONS[n]), (t + .1, 0., 0., 0)]
+    log = run([*plan, (19, 0., 0., 2), (19.1, 0., 0., 0)], 22)
+    order, begins = [], []
+    for p_, q_ in zip(log, log[1:]):
+        if q_["trick"] and q_["trick"] != p_["trick"]:
+            order.append(q_["trick"])
+        if q_["trick"] and q_["trick_key"] == 0 and p_["trick_key"] != 0:
+            begins.append(q_["t"])
+    waits = [round(b_ - t, 2) for b_, t in zip(begins, [t for t, _ in asked if t != 13.3])]
+    check(order == [TRICKS[n] for t, n in asked if t != 13.3] and len(waits) == 5 and max(waits) < 2 and not fell(), f"switching {order}: begins {waits} s after the button, falls {fell()}")
+    check(not log[-1]["trick"] and log[-1]["state"] == 2 and not any(r["cancelled"] for r in log if r["t"] < 19), "B ends the last one, none broken off")
     print("SELFTEST pad", "found" if Pad().read() else "NOT FOUND", flush=True)
     print("SELFTEST", f"FAILED {failed}" if failed else "ALL PASSED", flush=True)
     app.close()

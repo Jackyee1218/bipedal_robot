@@ -706,7 +706,7 @@ static void test_tricks(void) {
         CHECK(!ctl_cmd_trick(&ctl, id, &why), "refused right after reaching the stance");
         play(&ctl, &s, &o, 80);
         CHECK(ctl_cmd_trick(&ctl, id, &why), "accepted after standing calmly");
-        CHECK(!ctl_cmd_trick(&ctl, id, &why) && !ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0.0f, false, &why), "no second trick and no WALK meanwhile");
+        CHECK(!ctl_cmd_trick(&ctl, id, &why) && !ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0.0f, false, &why), "not the same trick again and no WALK meanwhile");
         ctl.p.trick_lean_deg = 90.0f; /* the test robot does not lean with the trick */
         const float step = play(&ctl, &s, &o, 1000);
         CHECK(ctl.trick.id == TRICK_NONE && ctl.state == ST_STAND && at_pose(&o, stance), "ends in the stance");
@@ -745,7 +745,82 @@ static void test_tricks(void) {
     const float back = play(&ctl, &s, &o, 100);
     CHECK(ctl.trick.id == TRICK_NONE && at_pose(&o, stance) && o.torque && back < 200.0f * CONTROL_DT_S, "and returns to the stance");
 
-    /* inside WALK after the stick was released; the stick waits, STOP does not */
+    s.gravity[0] = 0.0f; s.gravity[2] = -1.0f;
+    play(&ctl, &s, &o, 60);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why), "after standing calmly again");
+    play(&ctl, &s, &o, 60);
+    s.gravity[0] = 0.26f; s.gravity[2] = -0.966f;
+    play(&ctl, &s, &o, 8);
+    CHECK(ctl.trick.cancelled && !ctl_cmd_trick(&ctl, TRICK_BOW, &why) && !strcmp(why, "leaned too much"), "no switching after leaning too much");
+    s.gravity[0] = 0.0f; s.gravity[2] = -1.0f;
+
+    /* another button during a trick: crouch, calm for a moment, the other trick; at any moment and to any trick */
+    float fastest = 0.0f, longest = 0.0f;
+    for (int from = TRICK_NONE + 1; from < TRICK_COUNT; ++from) for (int to = TRICK_NONE + 1; to < TRICK_COUNT; ++to) for (int at = 1; at < 700; at += 23) {
+        if (from == to) continue;
+        ctl_init(&ctl);
+        ctl.p.trick_lean_deg = 90.0f; /* the test robot does not lean with the trick */
+        sensors_at(&s, DEFAULT_POS);
+        ctl.state = ST_STAND;
+        play(&ctl, &s, &o, 80);
+        CHECK(ctl_cmd_trick(&ctl, from, &why), "first trick");
+        fastest = fmaxf(fastest, play(&ctl, &s, &o, at));
+        if (!ctl.trick.id) continue; /* was over already */
+        CHECK(ctl_cmd_trick(&ctl, to, &why) && ctl.trick.id == to && ctl.trick.key < 0, "switches");
+        int ticks = 0;
+        bool crouched = false;
+        for (; ctl.trick.key < 0 && ticks < 200; ++ticks) {
+            fastest = fmaxf(fastest, play(&ctl, &s, &o, 1));
+            crouched |= at_pose(&o, crouch);
+        }
+        longest = fmaxf(longest, (float)ticks * CONTROL_DT_S);
+        CHECK(crouched && ctl.trick.id == to && ctl.trick.key == 0, "through the crouch");
+        fastest = fmaxf(fastest, play(&ctl, &s, &o, 1000));
+        CHECK(!ctl.trick.id && at_pose(&o, stance), "ends in the stance");
+    }
+    CHECK(fastest < 200.0f * CONTROL_DT_S && longest < 1.6f, "switching speed and time");
+    printf("  switching: at most %.2f s until the other trick begins, fastest target %.0f deg/s\n", longest, fastest / CONTROL_DT_S);
+
+    /* the crouch leans a little more than the stance: no reason to give up */
+    play(&ctl, &s, &o, 40);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_DANCE, &why), "dance");
+    play(&ctl, &s, &o, 90);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_BOW, &why), "bow instead");
+    while (!trick_waiting(&ctl.trick)) play(&ctl, &s, &o, 1);
+    ctl.p.trick_lean_deg = 8.0f;
+    s.gravity[0] = 0.12f; s.gravity[2] = -0.9928f;
+    play(&ctl, &s, &o, 12);
+    CHECK(ctl.trick.id == TRICK_BOW && ctl.trick.key == 0 && !ctl.trick_broken, "leaning 7 deg forward, less than the 8 deg that break it off");
+    s.gravity[0] = 0.0f; s.gravity[2] = -1.0f;
+    ctl.p.trick_lean_deg = 90.0f;
+    ctl_trick_cancel(&ctl);
+    play(&ctl, &s, &o, 100);
+
+    /* swaying in between: waits, then gives up; B and yet another button on the way */
+    play(&ctl, &s, &o, 40);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_DANCE, &why), "dance");
+    play(&ctl, &s, &o, 90);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_BOW, &why), "bow instead");
+    s.ang_vel[0] = 0.5f;
+    play(&ctl, &s, &o, 100);
+    CHECK(ctl.trick.id == TRICK_BOW && ctl.trick.key < 0 && at_pose(&o, crouch), "waits in the crouch while the robot sways");
+    play(&ctl, &s, &o, 150);
+    CHECK(!ctl.trick.id && at_pose(&o, stance), "gives up and stands");
+    s.ang_vel[0] = 0.0f;
+    play(&ctl, &s, &o, 40);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why), "lean");
+    play(&ctl, &s, &o, 90);
+    ctl_trick_cancel(&ctl);
+    play(&ctl, &s, &o, 10);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why) && !ctl.trick.cancelled, "B, then the same button again");
+    const float left = ctl.trick.T - ctl.trick.t;
+    play(&ctl, &s, &o, 10);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_DANCE, &why) && fabsf(ctl.trick.T - ctl.trick.t - left + 10 * CONTROL_DT_S) < 1e-4f, "a new choice on the way does not start the way again");
+    ctl_trick_cancel(&ctl);
+    play(&ctl, &s, &o, 100);
+    CHECK(!ctl.trick.id && at_pose(&o, stance), "B leaves the switch, too");
+
+    /* inside WALK after the stick was released; a push breaks the trick off, STOP does so at once */
     xbox_control remote = {0};
     ctl_init(&ctl);
     ctl.p.heading_clip = 0.5f;
@@ -759,13 +834,14 @@ static void test_tricks(void) {
     CHECK(!ctl.still && !ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why) && !strcmp(why, "not standing still"), "refused while stepping");
     STEER(centre, 150)
     CHECK(ctl.still && at_pose(&o, crouch) && ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why), "accepted once it stands still");
-    STEER(ahead, 100)
-    CHECK(ctl.trick.id == TRICK_LEAN_LEFT && ctl.still && ctl.vx_now == 0.0f, "the stick waits during a trick");
+    STEER(centre, 100)
+    CHECK(ctl.trick.id == TRICK_LEAN_LEFT && !ctl.trick.cancelled && ctl.still && ctl.vx_now == 0.0f, "goes on without a push");
     s.heading = 0.6f;
-    ctl_trick_cancel(&ctl);
-    STEER(ahead, 60)
-    CHECK(ctl.trick.id == TRICK_NONE || ctl.still, "cancelled");
-    STEER(ahead, 40)
+    STEER(ahead, 1)
+    CHECK(ctl.trick.cancelled && ctl.still, "a push breaks it off");
+    while (ctl.trick.id) { STEER(ahead, 1) CHECK(ctl.still && ctl.vx_now == 0.0f, "the stick waits until the robot is back in the crouch"); }
+    CHECK(at_pose(&o, crouch), "in the crouch");
+    STEER(ahead, 3)
     CHECK(ctl.trick.id == TRICK_NONE && !ctl.still && !ctl.turning && fabsf(ctl.target_heading - 0.6f) < 1e-4f, "then the stick works again, in the present direction");
     STEER(centre, 200)
     CHECK(ctl_cmd_trick(&ctl, TRICK_DANCE, &why), "a second trick");

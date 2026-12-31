@@ -64,3 +64,4 @@ robot_v3/deploy/steer-v2_tricks_while_walking_20261231.mp4,outputs/robot_v3/depl
 robot_v3/deploy/steer-v2_tricks_lively_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_lively.mp4,手把動作鍵（模擬）：放大後的定案版；鞠躬、左右側身、跳舞
 robot_v3/deploy/steer-v2_tricks_lively_while_walking_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_lively_while_walking.mp4,手把動作鍵（模擬）：放大後；還在踏步時按會被拒絕，站定後跳舞再繼續走
 robot_v3/deploy/steer-v2_tricks_before_after_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_before_after.mp4,手把動作鍵（模擬）：放大前後並排比較
+robot_v3/deploy/steer-v2_tricks_switching_20270101.mp4,outputs/robot_v3/deploy/tricks_20270101/videos/tricks_switching.mp4,手把動作鍵（模擬）：做到一半按別的鍵直接換；B 停下；走路中跳舞時推搖桿就停下來走

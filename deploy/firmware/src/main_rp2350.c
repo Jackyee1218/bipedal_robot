@@ -1072,9 +1072,12 @@ static void apply_xbox_action(xbox_action action, const ctl_sensors *s, const xb
         else puts(action == XBOX_LOST ? "XBOX LOST" : "XBOX STAND");
         break;
     case XBOX_TRICK:
-        if (linked && ctl_cmd_trick(&ctl, xbox.trick, &why)) printf("XBOX TRICK %s\n", trick_name(xbox.trick));
+    {
+        const bool running = ctl.trick.id != TRICK_NONE;
+        if (linked && ctl_cmd_trick(&ctl, xbox.trick, &why)) printf("XBOX TRICK %s%s\n", running ? "SWITCH " : "", trick_name(xbox.trick));
         else printf("XBOX TRICK REFUSED: %s\n", linked ? why : "pad lost");
         break;
+    }
     case XBOX_NONE:
         if (!xbox_owned) break;
         if (!linked) {

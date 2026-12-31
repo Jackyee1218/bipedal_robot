@@ -93,3 +93,4 @@
 | [`deploy/steer-v2_tricks_lively_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_lively_20261231.mp4) | 手把動作鍵**定案版**（動作放大後）：Y 鞠躬、十字鍵左右側身、RB 跳舞 |
 | [`deploy/steer-v2_tricks_lively_while_walking_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_lively_while_walking_20261231.mp4) | 同上：還在踏步時按 RB 被拒絕，站定後跳舞，跳完繼續走 |
 | [`deploy/steer-v2_tricks_before_after_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_before_after_20261231.mp4) | 同上：放大前後並排比較 |
+| [`deploy/steer-v2_tricks_switching_20270101.mp4`](robot_v3/deploy/steer-v2_tricks_switching_20270101.mp4) | 手把動作鍵（模擬）：做到一半按別的鍵直接換（跳舞 → 鞠躬 → 左 → 右 → 跳舞）、B 停下；走路中跳舞時推搖桿就停下來走 |

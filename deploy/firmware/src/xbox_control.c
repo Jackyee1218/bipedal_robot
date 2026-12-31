@@ -129,7 +129,8 @@ void xbox_steer(xbox_control *control, controller *ctl, const xbox_input *input,
         return;
     }
     const char *why = "";
-    if (ctl->trick.id) { /* the stick waits until the trick is over; the robot stays in the stopped part of WALK */
+    if (ctl->trick.id) { /* a push breaks the trick off and works once the robot is back in the crouch */
+        if (!xbox_input_neutral(input)) ctl_trick_cancel(ctl);
         ctl_cmd_heading(ctl, 0.0f, true, heading, &why); /* a trick may turn the robot a little: keep the new heading */
         control->moving = control->holding = false;
         control->back_side = 0.0f;

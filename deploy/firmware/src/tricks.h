@@ -25,9 +25,12 @@ typedef struct {
     int id;                  /* TRICK_NONE = idle */
     int key;                 /* -1 = moving into the crouch, 0.. = that key, count = back to `end`, count + 1 = settling */
     bool cancelled;
+    bool wait;               /* switched from another trick: holds the crouch until trick_go */
     float t, T;              /* time in this move, its length [s] */
-    float from[NUM_JOINTS], to[NUM_JOINTS], end[NUM_JOINTS];
+    float from[NUM_JOINTS], to[NUM_JOINTS], crouch[NUM_JOINTS], end[NUM_JOINTS];
     float lean_from[2], lean_to[2];
+    float pose[NUM_JOINTS], vel[NUM_JOINTS], lean_vel[2];  /* last targets and their speed [rad/s] */
+    float brake[NUM_JOINTS], lean_brake[2]; /* speed at the moment a trick was left, taken off within EASE_S */
     float lean[2];           /* expected trunk pitch, roll now [rad] */
 } trick_player;
 
@@ -36,5 +39,9 @@ const char *trick_name(int id);
 void trick_start(trick_player *p, int id, const float *now, const float *crouch, const float *end);
 /* Leaves the trick from the present pose straight back to `end`. */
 void trick_cancel(trick_player *p, const float *now);
+/* Leaves the running trick for another one: from the present pose into the crouch, holds it (trick_waiting) until trick_go. */
+void trick_switch(trick_player *p, int id, const float *now);
+bool trick_waiting(const trick_player *p);
+void trick_go(trick_player *p);
 /* One control period; writes the targets while p->id is set. */
 void trick_step(trick_player *p, float dt, float *pose);

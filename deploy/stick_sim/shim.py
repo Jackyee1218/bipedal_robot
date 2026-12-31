@@ -27,7 +27,7 @@ class ShimIn(ctypes.Structure):
 class ShimOut(ctypes.Structure):
     _fields_ = [("target", F10), ("lean", ctypes.c_float * 2), *((n, ctypes.c_float) for n in ("cmd_vx", "target_heading", "walk_heading0", "t_state", "countdown_left")),
                 *((n, ctypes.c_int32) for n in ("torque", "state", "fault", "turning", "moving", "armed", "owned", "age_ms", "action", "still",
-                                                "trick", "trick_key", "trick_cancelled", "refused", "calm"))]
+                                                "trick", "trick_key", "trick_cancelled", "refused", "calm", "trick_broken"))]
 
 
 def build_shim(export: Path):

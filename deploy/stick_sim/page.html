@@ -92,7 +92,7 @@ function text(){const s=S,t=$("#state"),w=$("#why");let a,b="";
   else if(s.still){a="站著不動";b="推搖桿（方向鍵）就會再起步。"}
   else{a="原地踏步";b="1 秒內沒有新動作就會站住。"}}
  else{a="故障停機";b="按 X 清除，再按 A 站起來。"}
- if(s.trick){a="動作："+s.trick;b="按 B 中斷。"}
+ if(s.trick){a="動作："+s.trick;b=s.cancelled?"先回到站姿。":s.trick_key<0?"先蹲穩，馬上開始。":s.state===3?"按別的動作鍵直接換，推搖桿就停下來走，B 停止。":"按別的動作鍵直接換，B 停止。"}
  t.textContent=a;t.className=s.state===4?"bad":"";w.textContent=b}
 function show(){text();stick();$("#err").textContent=S.err===null?"–":`${Math.abs(S.err).toFixed(0)}°${Math.abs(S.err)<1?"":S.err>0?"（往左）":"（往右）"}`;
  $("#amps").textContent=`${(S.amps||0).toFixed(2)} A`;$("#cmd").textContent=`${S.cmd.toFixed(2)} m/s`;$("#rate").textContent=`實際的 ${(100*(S.rate||0)).toFixed(0)}%`;$("#src").textContent=!S.pad?"–":S.src==="keys"?"鍵盤":"手把";$("#age").textContent=S.age>99999?"很久":`${(S.age/1000).toFixed(1)} 秒`;
