@@ -88,3 +88,5 @@
 | [`control/steer-v2_vs_steer-v1_real_errors_slalom_20261230.mp4`](robot_v3/control/steer-v2_vs_steer-v1_real_errors_slalom_20261230.mp4) | 同樣的硬體誤差，蛇行 |
 | [`control/issue_g2u18_slow_vs_steer-v2_20261230.mp4`](robot_v3/control/issue_g2u18_slow_vs_steer-v2_20261230.mp4) | 問題：第 18 輪平地推到底只有 6.9 cm/s，沒過部署門檻；`steer-v2` 8.0 cm/s |
 | [`control/steer-v2_square_20261230.mp4`](robot_v3/control/steer-v2_square_20261230.mp4) | `steer-v2` 走方形（平地、沒有硬體誤差） |
+| [`deploy/steer-v2_tricks_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_20261231.mp4) | 手把動作鍵（模擬，`steer-v2`）：Y 鞠躬、十字鍵左右側身、RB 跳舞 |
+| [`deploy/steer-v2_tricks_while_walking_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_while_walking_20261231.mp4) | 手把動作鍵（模擬）：還在踏步時按 RB 被拒絕，站定後跳舞，跳完繼續走 |

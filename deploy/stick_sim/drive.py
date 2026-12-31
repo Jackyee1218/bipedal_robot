@@ -9,8 +9,6 @@ import argparse
 import ctypes
 import json
 import math
-import os
-import subprocess
 import sys
 import threading
 import time
@@ -20,8 +18,9 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(ROOT), str(ROOT / "control"), str(ROOT / "deploy" / "viewer")]
+sys.path[:0] = [str(ROOT), str(ROOT / "control"), str(ROOT / "deploy" / "viewer"), str(HERE)]
 from isaaclab.app import AppLauncher  # noqa: E402
+from shim import NJ, TRICK_BUTTONS, XINPUT, ShimIn, ShimOut, build_shim  # noqa: E402
 
 p = argparse.ArgumentParser()
 p.add_argument("--export", required=True)
@@ -35,41 +34,6 @@ AppLauncher.add_app_launcher_args(p)
 p.set_defaults(device="cpu")  # one robot: the CPU is faster than the GPU
 a = p.parse_args()
 EXPORT = (ROOT / a.export).resolve()
-
-NJ = 10
-F10 = ctypes.c_float * NJ
-F3 = ctypes.c_float * 3
-
-
-class ShimIn(ctypes.Structure):
-    _fields_ = [("q", F10), ("qd", F10), ("ang_vel", F3), ("gravity", F3), ("heading", ctypes.c_float), ("right", ctypes.c_float),
-                ("forward", ctypes.c_float), *((n, ctypes.c_uint32) for n in ("buttons", "new_report", "now_ms", "connected")),
-                *((n, ctypes.c_float) for n in ("vx", "freq", "delay_s"))]
-
-
-class ShimOut(ctypes.Structure):
-    _fields_ = [("target", F10), *((n, ctypes.c_float) for n in ("cmd_vx", "target_heading", "walk_heading0", "t_state", "countdown_left")),
-                *((n, ctypes.c_int32) for n in ("torque", "state", "fault", "turning", "moving", "armed", "owned", "age_ms", "action", "still"))]
-
-
-def build_shim():
-    gcc = next((g for g in (Path(d) / "msys64/ucrt64/bin/gcc.exe" for d in ("D:/", "C:/")) if g.is_file()), None)
-    if gcc is None:
-        sys.exit("gcc (MSYS2 UCRT64) not found")
-    src = ROOT / "deploy" / "firmware" / "src"
-    dll = ROOT / "outputs" / "robot_v3" / "deploy" / "host_tests" / f"stick_sim_{os.getpid()}.dll"
-    dll.parent.mkdir(parents=True, exist_ok=True)
-    for old in dll.parent.glob("stick_sim_*.dll"):
-        try:
-            old.unlink()
-        except OSError:
-            pass  # still used by another run
-    # the rate limits are those of the firmware builds (build_info.txt)
-    cmd = [str(gcc), "-shared", "-static", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-DPOLICY_INT8", "-DWALK_START_MAX_DEG_S=60",
-           "-DWALK_START_TICKS=25", "-DWALK_RATE_RAMP_TICKS=15", "-DWALK_MAX_DEG_S=300", f"-I{src}", f"-I{EXPORT}", str(HERE / "fw_shim.c"),
-           *(str(src / f) for f in ("controller.c", "xbox_control.c", "policy.c", "obs.c", "attitude.c", "joints.c")), "-lm", "-o", str(dll)]
-    subprocess.run(cmd, check=True, env={**os.environ, "PATH": f"{gcc.parent};{os.environ['PATH']}"})
-    return ctypes.CDLL(str(dll))
 
 
 class XState(ctypes.Structure):
@@ -96,11 +60,11 @@ class Pad:
             self.index = None
             return None
         new, self.packet = st.packet != self.packet, st.packet
-        b = (1 if st.buttons & 0x1000 else 0) | (2 if st.buttons & 0x2000 else 0) | (8 if st.buttons & 0x4000 else 0)  # A, B, X
+        b = sum(bit for x, bit in XINPUT.items() if st.buttons & x)
         return (st.lx + 0.5) / 32767.5, (st.ly + 0.5) / 32767.5, b, new
 
 
-shim = build_shim()
+shim = build_shim(EXPORT)
 app = AppLauncher(a).app
 
 import torch  # noqa: E402
@@ -131,6 +95,9 @@ default = env.default_leg_pos.reshape(-1)[:NJ].clone()
 DT = env.step_dt
 EVENTS = {1: "A：慢慢站起來", 2: "A：開始倒數", 3: "開始踏步", 4: "倒數取消：搖桿要放在中間", 5: "B：回站姿", 6: "手把斷線：回站姿",
           7: "手把訊號中斷：回站姿", 8: "X：關扭矩"}
+TRICKS = {"BOW": "鞠躬", "DANCE": "跳舞", "LEAN_LEFT": "往左側身", "LEAN_RIGHT": "往右側身"}
+REFUSED = {"a trick is running": "上一個動作還沒做完", "not standing still": "還沒站定", "still moving": "身體還在晃", "leaning": "站歪了",
+           "a joint is off its target": "有關節還沒到位", "battery too low": "電壓太低", "servo too hot": "馬達太熱"}
 FAULTS = {2: "傾斜超過 40°（跌倒）", 5: "關節追不上目標", 6: "關節超出範圍"}
 
 
@@ -170,7 +137,7 @@ class Sim:
         self.q = env.leg_pos[0].clone()
         self.org = env.robot.data.root_link_pos_w.torch[0].clone()
         self.h0 = float(env.heading[0])
-        self.want_reset, self.push, self.amps = False, None, 0.0
+        self.want_reset, self.push, self.amps, self.trick = False, None, 0.0, 0
         if text:
             self.say(t, text)
 
@@ -187,6 +154,12 @@ class Sim:
         fault = self.out.fault
         shim.shim_step(ctypes.byref(i), ctypes.byref(self.out))
         o = self.out
+        if o.refused:
+            why = shim.shim_refusal(0).decode()
+            self.say(t, f"不做動作：{REFUSED.get(why, why)}")
+        elif o.trick != self.trick:
+            self.say(t, f"動作：{TRICKS[shim.shim_trick_name(o.trick).decode()]}" if o.trick else "動作結束")
+        self.trick = o.trick
         if o.action in EVENTS:
             self.say(t, EVENTS[o.action])
         if o.fault and o.fault != fault:
@@ -210,7 +183,8 @@ class Sim:
                 "quat": [round(v, 5) for v in d.root_link_quat_w.torch[0].tolist()], "q": [round(v, 4) for v in env.leg_pos[0].tolist()],
                 "h0": self.h0, "heading": round(deg(h - self.h0), 1), "ref": round(deg(o.walk_heading0 - self.h0), 1) if walk else 0,
                 "target": round(deg(o.target_heading - self.h0), 1) if walk else None,
-                "err": round(deg(o.target_heading - h), 1) if walk else None, "amps": round(max(self.peak), 2), "still": o.still, "state": o.state, "turning": o.turning, "moving": o.moving,
+                "err": round(deg(o.target_heading - h), 1) if walk else None, "amps": round(max(self.peak), 2), "still": o.still, "state": o.state,
+                "trick": TRICKS[shim.shim_trick_name(o.trick).decode()] if o.trick else "", "turning": o.turning, "moving": o.moving,
                 "cmd": round(o.cmd_vx, 3), "age": o.age_ms, "armed": o.armed, "count": round(o.countdown_left, 1), "t_state": round(o.t_state, 1),
                 "stick": [round(x, 3), round(y, 3)], "pad": pad is not None, "vx": self.vx, "eid": self.eid, "events": self.events,
                 "lean": round(math.degrees(math.asin(max(-1, min(1, float(env.projected_gravity[0, 0]))))), 1)}
@@ -275,6 +249,22 @@ if a.selftest:  # scripted stick; a "report" only when the stick or a button cha
     check(abs(roll) < 1.0 and uneven < 3.0, f"standing: roll {roll:+.1f} lean {log[-1]['lean']:+.1f} deg, left/right joints differ up to {uneven:.1f} deg")
     check(restarts >= 5 and still[-1] and drift < 0.5 and not fell(), f"{restarts} restarts from standing, drift {drift:.2f} cm/s, falls {fell()}, "
           f"{[e['text'] for e in sim.events if '高峰' in e['text']]}")
+    # tricks: every button from STAND (before walking), then after walking with the stick released; refused while stepping
+    plan, t = [(0, 0., 0., 0), (.2, 0., 0., 1), (.3, 0., 0., 0)], 4.0
+    for bit in TRICK_BUTTONS.values():
+        plan += [(t, 0., 0., bit), (t + .1, 0., 0., 0)]
+        t += 11.0
+    log = run(plan, t)
+    done = {r["trick"] for r in log} - {""}
+    check(len(done) == len(TRICK_BUTTONS) and log[-1]["state"] == 2 and not fell(), f"tricks from STAND: {sorted(done)}, falls {fell()}")
+    plan = [*start, (9, 0., 1., 0), (12, 0., 0., 0), (12.3, 0., 0., TRICK_BUTTONS["BOW"]), (12.4, 0., 0., 0), (15, 0., 0., TRICK_BUTTONS["DANCE"]),
+            (15.1, 0., 0., 0), (16, 0., 1., 0), (28, 0., 0., 0)]
+    log = run(plan, 30)
+    texts = [e["text"] for e in sim.events]
+    danced = [r["t"] for r in log if r["trick"]]
+    walked = math.hypot(*(p_ - q_ for p_, q_ in zip(at(28)["pos"][:2], at(danced[-1] if danced else 15)["pos"][:2])))
+    check(any("不做動作" in x for x in texts) and danced and min(danced) >= 15, f"refused while stepping, accepted standing still: {texts}")
+    check(walked > 0.05 and not fell(), f"stick held during the dance: walks on afterwards ({walked:.2f} m), falls {fell()}")
     print("SELFTEST pad", "found" if Pad().read() else "NOT FOUND", flush=True)
     print("SELFTEST", f"FAILED {failed}" if failed else "ALL PASSED", flush=True)
     app.close()

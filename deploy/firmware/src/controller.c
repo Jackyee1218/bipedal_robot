@@ -48,6 +48,15 @@ void ctl_default_params(ctl_params *p) {
     p->still_out_s = 1.0f;
     p->turn_start_deg = 20.0f;
     p->turn_done_deg = 10.0f;
+    p->calm_s = 0.5f;
+    p->calm_filter_s = 0.1f;
+    p->calm_gyro_deg_s = 20.0f;
+    p->calm_tilt_deg = 10.0f;
+    p->calm_track_deg = 8.0f;
+    p->calm_forward_deg = 6.0f;
+    p->trick_v_margin = 1.0f;
+    p->trick_temp_margin = 5;
+    p->trick_lean_deg = 8.0f;
 }
 
 void ctl_init(controller *c) {
@@ -55,6 +64,7 @@ void ctl_init(controller *c) {
     ctl_default_params(&c->p);
     c->state = ST_OFF;
     c->fault_joint = -1;
+    c->ramp_s = c->p.stand_ramp_s;
     obs_reset(&c->hist);
 }
 
@@ -89,6 +99,7 @@ static bool check_cmd(const controller *c, float vx, float freq, const char **wh
 
 bool ctl_cmd_walk(controller *c, float vx, float freq, float clearance, bool zero_heading_error, const char **why) {
     if (c->state != ST_STAND) { *why = "WALK only from STAND"; return false; }
+    if (c->trick.id) { *why = "a trick is running"; return false; }
     if (!check_cmd(c, vx, freq, why)) return false;
     if (!(clearance >= 0.0f && clearance <= CLEARANCE_MAX)) { *why = "clearance outside 0..CLEARANCE_MAX"; return false; }
     c->pend_vx = vx; c->pend_freq = freq; c->pend_clr = clearance;
@@ -127,6 +138,65 @@ bool ctl_cmd_stand(controller *c, const char **why) {
 }
 
 void ctl_cmd_stop(controller *c) { c->pending_stop = true; }
+
+static void lean(const float *gravity, float *pitch_roll) {
+    pitch_roll[0] = asinf(fminf(fmaxf(gravity[0], -1.0f), 1.0f));
+    pitch_roll[1] = atan2f(-gravity[1], -gravity[2]);
+}
+
+/* Why the robot is not standing calmly right now, NULL = it is. */
+static const char *restless(const controller *c, const ctl_sensors *s) {
+    const ctl_params *p = &c->p;
+    if (c->trick.id) return "a trick is running";
+    if (!(c->state == ST_STAND && c->t_state > c->ramp_s) && !(c->state == ST_WALK && c->still && c->still_w >= 1.0f)) return "not standing still";
+    if (!s->ok) return "sensor";
+    if (c->pending_walk || c->pending_stand || c->pending_stop) return "another command is waiting";
+    if (s->v_min < p->v_min_stop + p->trick_v_margin) return "battery too low";
+    if (s->temp_max > p->temp_stop - p->trick_temp_margin) return "servo too hot";
+    for (int i = 0; i < 3; ++i) if (fabsf(c->calm_w[i]) > p->calm_gyro_deg_s * DEG) return "still moving";
+    if (c->calm_g[2] > -cosf(p->calm_tilt_deg * DEG) || c->calm_g[0] > sinf(p->calm_forward_deg * DEG)) return "leaning";
+    for (int j = 0; j < NUM_JOINTS; ++j) {
+        if (!c->have_target || fabsf(s->q[j] - c->last_target[j]) > p->calm_track_deg * DEG) return "a joint is off its target";
+    }
+    return NULL;
+}
+
+bool ctl_cmd_trick(controller *c, int id, const char **why) {
+    if (id <= TRICK_NONE || id >= TRICK_COUNT) { *why = "unknown trick"; return false; }
+    if (c->trick.id) { *why = "a trick is running"; return false; }
+    if (c->calm_time < c->p.calm_s) { *why = c->calm_why ? c->calm_why : "not standing still"; return false; }
+    float now[NUM_JOINTS], crouch[NUM_JOINTS];
+    for (int j = 0; j < NUM_JOINTS; ++j) {
+        now[j] = c->last_target[j] - DEFAULT_POS[j];
+        crouch[j] = STILL_DEG[j] * DEG;
+    }
+    static const float stance[NUM_JOINTS];
+    trick_start(&c->trick, id, now, crouch, c->state == ST_WALK ? crouch : stance);
+    lean(c->calm_g, c->trick_lean0);
+    c->trick_lean_due[0] = c->trick_lean_due[1] = 0.0f;
+    return true;
+}
+
+void ctl_trick_cancel(controller *c) {
+    float now[NUM_JOINTS];
+    for (int j = 0; j < NUM_JOINTS; ++j) now[j] = c->last_target[j] - DEFAULT_POS[j];
+    trick_cancel(&c->trick, now);
+}
+
+/* Targets of the running trick; breaks it off when the trunk leans much more than the trick asks for. */
+static void play_trick(controller *c, const ctl_sensors *s, float dt, float *target) {
+    if (s->ok) {
+        float now[2];
+        lean(c->calm_g, now);
+        for (int k = 0; k < 2; ++k) { /* the expected lean is averaged like the measured one, so both lag equally */
+            c->trick_lean_due[k] += dt / (c->p.calm_filter_s + dt) * (c->trick.lean[k] - c->trick_lean_due[k]);
+            if (fabsf(now[k] - c->trick_lean0[k] - c->trick_lean_due[k]) > c->p.trick_lean_deg * DEG) ctl_trick_cancel(c);
+        }
+    }
+    float pose[NUM_JOINTS];
+    trick_step(&c->trick, fminf(dt, CONTROL_DT_S), pose);
+    for (int j = 0; j < NUM_JOINTS; ++j) target[j] = fminf(fmaxf(DEFAULT_POS[j] + pose[j], JOINT_LOWER[j]), JOINT_UPPER[j]);
+}
 
 ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pending, bool pressed,
                              uint64_t now_us, uint64_t countdown_us) {
@@ -172,6 +242,8 @@ ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pendi
 }
 
 static void enter(controller *c, ctl_state s) {
+    c->trick.id = TRICK_NONE;
+    c->calm_time = 0.0f;
     c->state = s;
     c->ticks_in_state = 0;
     c->t_state = 0.0f;
@@ -295,10 +367,21 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
     if (c->pending_stand && c->state == ST_WALK) {
         c->pending_stand = false;
         memcpy(c->ramp_from, c->last_target, sizeof(c->ramp_from));
+        c->ramp_s = c->trick.id ? 1.0f : c->p.stand_ramp_s;
         enter(c, ST_STAND);
     }
 
     safety(c, s);
+    if (s->ok) {
+        const float a = dt / (c->p.calm_filter_s + dt);
+        for (int i = 0; i < 3; ++i) {
+            if (isfinite(s->ang_vel[i])) c->calm_w[i] += a * (s->ang_vel[i] - c->calm_w[i]);
+            if (isfinite(s->gravity[i])) c->calm_g[i] += a * (s->gravity[i] - c->calm_g[i]);
+        }
+    }
+    const char *why = restless(c, s);
+    if (why) c->calm_why = why;
+    c->calm_time = why ? 0.0f : c->calm_time + dt;
 
     switch (c->state) {
     case ST_OFF:
@@ -313,13 +396,15 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
         if (s->ok) build_obs(c, s, false);
         if (c->t_state >= c->init_T) {
             memcpy(c->ramp_from, DEFAULT_POS, sizeof(c->ramp_from));
+            c->ramp_s = c->p.stand_ramp_s;
             enter(c, ST_STAND);
         }
         break;
     }
     case ST_STAND: {
-        const float x = c->p.stand_ramp_s > 0.0f ? smoothstep(c->t_state / c->p.stand_ramp_s) : 1.0f;
+        const float x = c->ramp_s > 0.0f ? smoothstep(c->t_state / c->ramp_s) : 1.0f;
         for (int j = 0; j < NUM_JOINTS; ++j) out->target[j] = c->ramp_from[j] + x * (DEFAULT_POS[j] - c->ramp_from[j]);
+        if (c->trick.id) play_trick(c, s, dt, out->target);
         out->torque = true;
         if (s->ok) build_obs(c, s, false);
         break;
@@ -359,6 +444,10 @@ void ctl_step(controller *c, const ctl_sensors *s, float dt, ctl_output *out) {
         for (int j = 0; w > 0.0f && j < NUM_JOINTS; ++j) {
             out->target[j] += w * (DEFAULT_POS[j] + STILL_DEG[j] * DEG - out->target[j]);
             c->last_action[j] = (out->target[j] - DEFAULT_POS[j]) / ACTION_SCALE; /* as in training: the policy sees what was applied */
+        }
+        if (c->trick.id) {
+            play_trick(c, s, dt, out->target);
+            for (int j = 0; j < NUM_JOINTS; ++j) c->last_action[j] = (out->target[j] - DEFAULT_POS[j]) / ACTION_SCALE;
         }
         if (c->still) {
             c->step_ticks = 0;

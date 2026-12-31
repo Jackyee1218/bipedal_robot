@@ -88,8 +88,10 @@ def model_build(model: str) -> str | None:
         return profile["build"]
     builds = ROOT / "outputs" / f"robot_v{profile['robot']}" / "deploy" / "firmware_build"
     for info in sorted(builds.glob("*/build_info.txt"), reverse=True):
-        export = next((line[8:] for line in info.read_text(encoding="utf-8").splitlines()
-                       if line.startswith("export: ")), "")
+        text = info.read_text(encoding="utf-8")
+        if "XBOX_TRICKS=ON" in text:  # builds with the trick buttons (deploy/tricks) are only flashed by path
+            continue
+        export = next((line[8:] for line in text.splitlines() if line.startswith("export: ")), "")
         if Path(export.replace("\\", "/")).name == profile["export"] and (info.parent / "biped_runtime.uf2").is_file():
             return info.parent.name
     return None

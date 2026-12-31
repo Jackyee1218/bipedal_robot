@@ -14,7 +14,22 @@ bool xbox_decode(const uint8_t *report, size_t length, xbox_input *input) {
     if (length != 17 || report[0] != 1) return false;
     *input = (xbox_input){.right = axis(report + 1), .forward = -axis(report + 3),
                           .buttons = report[14] & (XBOX_A | XBOX_B | XBOX_X)};
+#ifdef XBOX_TRICKS
+    /* D-pad: 0 = centred, 1 = up, then clockwise in steps of 45 deg; only straight right and left count */
+    input->buttons |= (uint16_t)((report[14] & (XBOX_Y | XBOX_RB)) | (report[13] == 3 ? XBOX_RIGHT : report[13] == 7 ? XBOX_LEFT : 0));
+#endif
     return true;
+}
+
+/* 0 unless exactly one trick button is pressed. */
+static int trick_of(uint16_t pressed) {
+    switch (pressed) {
+    case XBOX_Y: return TRICK_BOW;
+    case XBOX_RB: return TRICK_DANCE;
+    case XBOX_LEFT: return TRICK_LEAN_LEFT;
+    case XBOX_RIGHT: return TRICK_LEAN_RIGHT;
+    default: return TRICK_NONE;
+    }
 }
 
 bool xbox_input_live(const xbox_sample *sample, uint32_t now_ms) {
@@ -74,7 +89,7 @@ xbox_action xbox_control_step(xbox_control *control, const xbox_sample *sample, 
 
     const bool neutral = xbox_input_neutral(&sample->input);
     // A connected, idle pad may not report until the next press. Do not disarm it during that gap.
-    const uint8_t pressed = fresh ? sample->pressed : 0;
+    const uint16_t pressed = fresh ? sample->pressed : 0;
     if (!control->armed) {
         if (fresh && neutral && !sample->input.buttons && !pressed) control->armed = true;
         return XBOX_NONE;
@@ -95,6 +110,10 @@ xbox_action xbox_control_step(xbox_control *control, const xbox_sample *sample, 
             return XBOX_COUNTDOWN;
         }
     }
+    if (owned && neutral && !control->countdown && (state == ST_STAND || state == ST_WALK) && trick_of(pressed)) {
+        control->trick = trick_of(pressed);
+        return XBOX_TRICK;
+    }
     if (control->countdown && now_ms - control->countdown_ms >= delay_ms) {
         control->countdown = false;
         // Repeated A presses cannot queue another WALK or cancel one already scheduled.
@@ -110,6 +129,13 @@ void xbox_steer(xbox_control *control, controller *ctl, const xbox_input *input,
         return;
     }
     const char *why = "";
+    if (ctl->trick.id) { /* the stick waits until the trick is over; the robot stays in the stopped part of WALK */
+        ctl_cmd_heading(ctl, 0.0f, true, heading, &why); /* a trick may turn the robot a little: keep the new heading */
+        control->moving = control->holding = false;
+        control->back_side = 0.0f;
+        control->idle_s = 1.0f;
+        return;
+    }
     const float dead = 0.30f, side = fabsf(input->right), soft = ctl_soft(ctl);
     const bool walk = input->forward > dead;
     const bool back = control->back_side != 0.0f ? input->forward < -0.20f && -input->forward > 0.6f * side

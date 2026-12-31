@@ -18,6 +18,7 @@
 
 #include "obs.h"
 #include "robot_config.h"
+#include "tricks.h"
 
 /* Command ranges of the exported model (robot_config.h, from its training config.yaml). Exports made before
    2026-11-24 do not define them: fall back to the student v2ft range. */
@@ -96,6 +97,13 @@ typedef struct {
     uint32_t vx_ramp_ticks;      /* models that turn: the speed command grows from 0 over the first ticks of stepping (WALK entry and after ctl_walk_still). g2t8 at once: 4.5 % fell in simulation, over 1 s: 0.2 % */
     float still_in_s, still_out_s; /* ctl_walk_still: time to move to the level crouch and back to the policy */
     float turn_start_deg, turn_done_deg; /* march in place (speed 0) above turn_start until the error is below turn_done */
+    /* tricks: accepted after the robot stood calmly for calm_s; every limit below must hold all that time.
+     * Angular velocity and tilt are averaged over calm_filter_s, so that one noisy sample does not count as moving. */
+    float calm_s, calm_filter_s, calm_gyro_deg_s, calm_tilt_deg, calm_track_deg;
+    float calm_forward_deg;      /* forward lean: tighter, all falls after a trick started from robots that leaned forward */
+    float trick_v_margin;        /* [V] above v_min_stop */
+    int trick_temp_margin;       /* [C] below temp_stop */
+    float trick_lean_deg;        /* a trick is broken off when the trunk leans this much more than the trick asks for */
 } ctl_params;
 
 typedef struct {
@@ -106,7 +114,7 @@ typedef struct {
     uint32_t ticks_in_state;
     float t_state;               /* [s] in the current state */
     float init_from[NUM_JOINTS], init_T;
-    float ramp_from[NUM_JOINTS];
+    float ramp_from[NUM_JOINTS], ramp_s; /* start pose and length of the blend into STAND */
     float last_target[NUM_JOINTS];
     bool have_target;
     float last_action[NUM_JOINTS];
@@ -125,6 +133,11 @@ typedef struct {
     float raw_action[NUM_JOINTS];
     bool pending_init, pending_walk, pending_stand, pending_stop;
     float pend_vx, pend_freq, pend_clr;
+    trick_player trick;          /* running trick, id 0 = none */
+    float trick_lean0[2], trick_lean_due[2]; /* pitch, roll [rad]: measured at its start, averaged change it asks for */
+    float calm_time;             /* [s] standing calmly without interruption */
+    const char *calm_why;        /* what interrupted it last */
+    float calm_w[3], calm_g[3];  /* averaged angular velocity [rad/s] and gravity direction */
 } controller;
 
 void ctl_default_params(ctl_params *p);
@@ -141,6 +154,10 @@ void ctl_walk_still(controller *c, bool still);
 /* 0..1: how far the soft start of the speed command has come. */
 float ctl_soft(const controller *c);
 bool ctl_cmd_stand(controller *c, const char **why);
+/* Trick TRICK_* while standing: in STAND, or in WALK after ctl_walk_still. Refused (with the reason) unless the robot has been calm
+   for p.calm_s. While c->trick.id is set, WALK is refused; STAND and STOP work at any time. */
+bool ctl_cmd_trick(controller *c, int id, const char **why);
+void ctl_trick_cancel(controller *c); /* back to the standing pose within about a second */
 void ctl_cmd_stop(controller *c);
 ctl_key_action ctl_keys_step(ctl_keys *keys, ctl_state state, bool command_pending, bool pressed,
                              uint64_t now_us, uint64_t countdown_us);

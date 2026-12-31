@@ -30,6 +30,7 @@ ol{list-style:none;margin:0;padding:0;font-size:14px}ol li{padding:3px 0;border-
 <div class="key"><span><i style="background:var(--target)"></i>目標方向</span><span><i style="background:var(--robot)"></i>機器人方向</span></div></section>
 <section><dl><dt>出力（最近 1 秒最高）</dt><dd id="amps">–</dd><dt>離目標還差</dt><dd id="err">–</dd><dt>前進指令</dt><dd id="cmd">–</dd><dt>模擬速度</dt><dd id="rate">–</dd><dt>手把多久沒送新訊號</dt><dd id="age">–</dd></dl></section>
 <section><h2>按鍵</h2>A 站起來，再按一次倒數 3 秒開始踏步<br>B 回站姿　X 關扭矩（模擬中不會癱下）</section>
+<section><h2>站著不動時可以做的動作</h2>Y 鞠躬　RB 跳舞<br>十字鍵　← 往左側身　→ 往右側身<br>B 中斷動作。做動作時搖桿不作用</section>
 <section><h2>發生了什麼</h2><ol id="log"></ol></section>
 </aside>
 <!--INLINE-->
@@ -71,7 +72,7 @@ function text(){const s=S,t=$("#state"),w=$("#why");let a,b="";
  if(!s.pad){a="找不到手把";b="接上 USB 線或配對後會自動出現。"}
  else if(s.state===0){a="扭矩關閉";b=s.armed?"按 A 站起來。":"先放開搖桿和按鍵，手把才會開始作用。"}
  else if(s.state===1){a="正在站起來"}
- else if(s.state===2){a=s.count>0?`倒數 ${Math.ceil(s.count)}`:"站姿";b=s.count>0?"搖桿保持在中間。":s.armed?"按 A 倒數 3 秒後開始踏步。":"先放開搖桿，再按 A。"}
+ else if(s.state===2){a=s.count>0?`倒數 ${Math.ceil(s.count)}`:"站姿";b=s.count>0?"搖桿保持在中間。":s.armed?"按 A 倒數 3 秒後開始踏步，也可以按動作鍵。":"先放開搖桿，再按 A。"}
  else if(s.state===3){const back=s.stick[1]<-.2&&-s.stick[1]>.6*Math.abs(s.stick[0]);
   if(s.t_state<1){a="開始踏步";b="第一秒還不接受搖桿。"}
   else if(s.turning){a=s.err>0?"原地左轉":"原地右轉";b=back?"先轉身，轉好後往後面走。放開搖桿就停止轉。":"放開搖桿就停止轉。"}
@@ -79,6 +80,7 @@ function text(){const s=S,t=$("#state"),w=$("#why");let a,b="";
   else if(s.still){a="站著不動";b="推左搖桿就會再起步。"}
   else{a="原地踏步";b="1 秒內沒有新動作就會站住。"}}
  else{a="故障停機";b="按 X 清除，再按 A 站起來。"}
+ if(s.trick){a="動作："+s.trick;b="按 B 中斷。"}
  t.textContent=a;t.className=s.state===4?"bad":"";w.textContent=b}
 function show(){text();stick();$("#err").textContent=S.err===null?"–":`${Math.abs(S.err).toFixed(0)}°${Math.abs(S.err)<1?"":S.err>0?"（往左）":"（往右）"}`;
  $("#amps").textContent=`${(S.amps||0).toFixed(2)} A`;$("#cmd").textContent=`${S.cmd.toFixed(2)} m/s`;$("#rate").textContent=`實際的 ${(100*(S.rate||0)).toFixed(0)}%`;$("#age").textContent=S.age>99999?"很久":`${(S.age/1000).toFixed(1)} 秒`;

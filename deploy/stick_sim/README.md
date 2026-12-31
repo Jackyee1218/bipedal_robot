@@ -3,7 +3,7 @@
 沒有實機時，用來確認「搖桿怎麼推、機器人怎麼動」（2026-12-23，使用者要求）。2026-12-24 起操控方式只有一種，就是韌體裡的那一種。
 
 - **物理**：Isaac Lab，一台 robot v3，平地，用 CPU 跑（約為實際速度的 1.5 倍，程式會放慢到即時）。
-- **控制**：直接編譯韌體的 `controller.c`、`xbox_control.c`、`policy.c`（int8）。`fw_shim.c` 只補上 `main_rp2350.c` 裡連接兩者的部分；改韌體那一段時要一起改。
+- **控制**：直接編譯韌體的 `controller.c`、`xbox_control.c`、`policy.c`（int8）。`fw_shim.c` 只補上 `main_rp2350.c` 裡連接兩者的部分，`shim.py` 負責編譯它（`deploy/tricks/` 也用）；改韌體那一段時要一起改。
 - **手把**：XInput，USB 或藍牙。只有手把狀態改變時才算一次新訊號，用來模擬板子上「搖桿不動就沒有新訊號」。電腦讀不到手把就當作斷線，機器人回站姿。
 - **畫面**：`page.html`，3D 模型取自 `hardware/robot_v3/viewer.html`（不進 git，只有 desktop 有）。
 
@@ -22,6 +22,7 @@ tools\isaacpy.cmd deploy\stick_sim\drive.py --headless --export outputs/robot_v3
 | 往後推住 | 先轉身 180°（預設左轉，搖桿偏右就右轉），再往那個方向走 |
 | 放開 | 續踏步 1 秒，再擺成左右對稱的微蹲站姿 |
 | B／X | 回站姿／關扭矩 |
+| Y、RB、十字鍵左右 | 站定後做動作（鞠躬、跳舞、往左／右側身），見 [`../tricks/README.md`](../tricks/README.md)。B 中斷 |
 
 2026-12-23 試玩時比較過四種方式，使用者選了現在這一種（當時的第 4 種，`docs/decisions.md` #48）。移植到韌體後，用隨機搖桿動作逐拍比對：20 組各 40 秒，關節目標最多差 0.004°，狀態完全相同。
 

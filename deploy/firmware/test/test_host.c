@@ -665,6 +665,129 @@ static void test_xbox(void) {
           "physical disconnect cancels countdown");
 }
 
+/* Follows the targets perfectly unless the test changes the sensors. Returns the largest target step [deg per period]. */
+static float play(controller *ctl, ctl_sensors *s, ctl_output *o, int ticks) {
+    float worst = 0.0f, before[NUM_JOINTS];
+    for (int k = 0; k < ticks; ++k) {
+        memcpy(before, ctl->last_target, sizeof(before));
+        ctl_step(ctl, s, CONTROL_DT_S, o);
+        for (int j = 0; j < NUM_JOINTS; ++j) worst = fmaxf(worst, fabsf(o->target[j] - before[j]) * 57.29578f);
+        memcpy(s->q, o->target, sizeof(s->q));
+    }
+    return worst;
+}
+
+static bool at_pose(const ctl_output *o, const float *pose_deg) {
+    for (int j = 0; j < NUM_JOINTS; ++j) if (fabsf(o->target[j] - DEFAULT_POS[j] - pose_deg[j] * 0.01745329252f) > 1e-3f) return false;
+    return true;
+}
+
+static void test_tricks(void) {
+    puts("[tricks] buttons, standing calmly first, cancel, end pose, target speed");
+    uint8_t report[17] = {1, 0xff, 0x7f, 0xff, 0x7f};
+    xbox_input input;
+    const struct { uint8_t hat, buttons; uint16_t want; } codes[] = {{0, 0x10, XBOX_Y}, {0, 0x40, 0}, {0, 0x80, XBOX_RB}, {1, 0, 0},
+        {3, 0, XBOX_RIGHT}, {5, 0, 0}, {7, 0, XBOX_LEFT}, {2, 0, 0}, {15, 0, 0}, {0, 0x24, 0}};
+    for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); ++i) {
+        report[13] = codes[i].hat;
+        report[14] = codes[i].buttons;
+        CHECK(xbox_decode(report, sizeof(report), &input) && input.buttons == codes[i].want, "trick button bits");
+    }
+
+    const float stance[NUM_JOINTS] = {0}, crouch[NUM_JOINTS] = {0, -13, 26, -13, 0, -13, 26, -13, 0, 12};
+    controller ctl;
+    ctl_sensors s;
+    ctl_output o;
+    const char *why = "";
+    for (int id = TRICK_NONE + 1; id < TRICK_COUNT; ++id) {
+        ctl_init(&ctl);
+        sensors_at(&s, DEFAULT_POS);
+        ctl.state = ST_STAND;
+        CHECK(!ctl_cmd_trick(&ctl, id, &why), "refused right after reaching the stance");
+        play(&ctl, &s, &o, 80);
+        CHECK(ctl_cmd_trick(&ctl, id, &why), "accepted after standing calmly");
+        CHECK(!ctl_cmd_trick(&ctl, id, &why) && !ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0.0f, false, &why), "no second trick and no WALK meanwhile");
+        ctl.p.trick_lean_deg = 90.0f; /* the test robot does not lean with the trick */
+        const float step = play(&ctl, &s, &o, 1000);
+        CHECK(ctl.trick.id == TRICK_NONE && ctl.state == ST_STAND && at_pose(&o, stance), "ends in the stance");
+        CHECK(step < 200.0f * CONTROL_DT_S, "targets stay below 200 deg/s");
+        printf("  %-9s fastest target %.0f deg/s\n", trick_name(id), step / CONTROL_DT_S);
+    }
+
+    /* what must hold for the last half second */
+    ctl_init(&ctl);
+    sensors_at(&s, DEFAULT_POS);
+    ctl.state = ST_STAND;
+    play(&ctl, &s, &o, 80);
+    s.ang_vel[2] = 0.7f; ctl_step(&ctl, &s, CONTROL_DT_S, &o); s.ang_vel[2] = 0.0f;
+    CHECK(ctl_cmd_trick(&ctl, TRICK_BOW, &why), "one noisy gyro sample does not matter");
+    ctl.trick.id = TRICK_NONE;
+#define REFUSED(change, undo, text) change; for (int k = 0; k < 15; ++k) ctl_step(&ctl, &s, CONTROL_DT_S, &o); undo; \
+    CHECK(!ctl_cmd_trick(&ctl, TRICK_BOW, &why) && !strcmp(why, text), text); \
+    play(&ctl, &s, &o, 20); CHECK(!ctl_cmd_trick(&ctl, TRICK_BOW, &why), "still refused 0.4 s later"); play(&ctl, &s, &o, 20);
+    REFUSED(s.ang_vel[2] = 0.5f, s.ang_vel[2] = 0.0f, "still moving")
+    REFUSED(s.gravity[1] = 0.25f; s.gravity[2] = -0.968f, s.gravity[1] = 0.0f; s.gravity[2] = -1.0f, "leaning")
+    REFUSED(s.gravity[0] = 0.13f, s.gravity[0] = 0.0f, "leaning")
+    s.gravity[0] = -0.13f; play(&ctl, &s, &o, 20);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_BOW, &why), "7.5 deg backward is accepted, forward is not");
+    ctl.trick.id = TRICK_NONE; s.gravity[0] = 0.0f; play(&ctl, &s, &o, 20);
+    REFUSED(s.v_min = ctl.p.v_min_stop + 0.9f, s.v_min = 8.0f, "battery too low")
+    REFUSED(s.q[2] += 0.2f, s.q[2] -= 0.2f, "a joint is off its target")
+
+    /* leaning much more than asked for: back to the stance, torque stays on */
+    CHECK(ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why), "accepted again");
+    play(&ctl, &s, &o, 60);
+    s.gravity[0] = 0.26f; s.gravity[2] = -0.966f;
+    play(&ctl, &s, &o, 1);
+    CHECK(!ctl.trick.cancelled, "one sample does not break it off");
+    play(&ctl, &s, &o, 6);
+    CHECK(ctl.trick.cancelled && ctl.state == ST_STAND, "an unexpected lean breaks the trick off");
+    const float back = play(&ctl, &s, &o, 100);
+    CHECK(ctl.trick.id == TRICK_NONE && at_pose(&o, stance) && o.torque && back < 200.0f * CONTROL_DT_S, "and returns to the stance");
+
+    /* inside WALK after the stick was released; the stick waits, STOP does not */
+    xbox_control remote = {0};
+    ctl_init(&ctl);
+    ctl.p.heading_clip = 0.5f;
+    sensors_at(&s, DEFAULT_POS);
+    ctl.state = ST_STAND;
+    CHECK(ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0.0f, false, &why), "walk");
+    const xbox_input centre = {0}, ahead = {.forward = 1.0f};
+#define STEER(stick, ticks) for (int k = 0; k < (ticks); ++k) { xbox_steer(&remote, &ctl, &(stick), s.heading, CMD_VX_MAX); play(&ctl, &s, &o, 1); }
+    STEER(centre, 60)
+    CHECK(!ctl.still && !ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why) && !strcmp(why, "not standing still"), "refused while stepping");
+    STEER(centre, 150)
+    CHECK(ctl.still && at_pose(&o, crouch) && ctl_cmd_trick(&ctl, TRICK_LEAN_LEFT, &why), "accepted once it stands still");
+    STEER(ahead, 100)
+    CHECK(ctl.trick.id == TRICK_LEAN_LEFT && ctl.still && ctl.vx_now == 0.0f, "the stick waits during a trick");
+    s.heading = 0.6f;
+    ctl_trick_cancel(&ctl);
+    STEER(ahead, 60)
+    CHECK(ctl.trick.id == TRICK_NONE || ctl.still, "cancelled");
+    STEER(ahead, 40)
+    CHECK(ctl.trick.id == TRICK_NONE && !ctl.still && !ctl.turning && fabsf(ctl.target_heading - 0.6f) < 1e-4f, "then the stick works again, in the present direction");
+    STEER(centre, 200)
+    CHECK(ctl_cmd_trick(&ctl, TRICK_DANCE, &why), "a second trick");
+    STEER(centre, 50)
+    CHECK(ctl_cmd_stand(&ctl, &why), "STAND at any time");
+    CHECK(play(&ctl, &s, &o, 60) < 200.0f * CONTROL_DT_S && ctl.state == ST_STAND && ctl.trick.id == TRICK_NONE && at_pose(&o, stance), "leaves the trick for the stance");
+    play(&ctl, &s, &o, 40);
+    CHECK(ctl_cmd_trick(&ctl, TRICK_BOW, &why), "a third trick");
+    play(&ctl, &s, &o, 30);
+    ctl_cmd_stop(&ctl);
+    play(&ctl, &s, &o, 1);
+    CHECK(ctl.state == ST_OFF && !o.torque && ctl.trick.id == TRICK_NONE, "STOP ends everything at once");
+    CHECK(xbox_control_step(&remote, &(xbox_sample){.connected = true, .have_report = true}, ST_STAND, true, false, 10, 3000) == XBOX_NONE, "arm");
+    xbox_sample pad = {.connected = true, .have_report = true, .report_ms = 20, .pressed = XBOX_RB};
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 20, 3000) == XBOX_TRICK && remote.trick == TRICK_DANCE, "RB asks for the dance");
+    pad.pressed = XBOX_RB | XBOX_Y;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, true, false, 40, 3000) == XBOX_NONE, "two buttons at once do nothing");
+    pad.pressed = XBOX_RB;
+    CHECK(xbox_control_step(&remote, &pad, ST_STAND, false, false, 60, 3000) == XBOX_NONE, "nothing when the pad does not own the robot");
+    pad.input.forward = 1.0f;
+    CHECK(xbox_control_step(&remote, &pad, ST_WALK, true, false, 80, 3000) == XBOX_NONE, "nothing while the stick is pushed");
+}
+
 int main(int argc, char **argv) {
     if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--skip-golden-rollout"))) {
         printf("usage: test_host <export_dir> [--skip-golden-rollout]\n");
@@ -683,6 +806,7 @@ int main(int argc, char **argv) {
     test_runlog();
     test_user_keys();
     test_xbox();
+    test_tricks();
     printf(failures ? "FAILED: %d check(s)\n" : "ALL PASSED\n", failures);
     return failures ? 1 : 0;
 }

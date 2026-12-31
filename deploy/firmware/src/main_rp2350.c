@@ -1041,7 +1041,8 @@ static void apply_xbox_action(xbox_action action, const ctl_sensors *s, const xb
         else if (xbox_owned) puts("XBOX PREPARE");
         break;
     case XBOX_COUNTDOWN:
-        if (linked && key_ready(s)) printf("XBOX COUNTDOWN %.1f\n", (float)BUTTON_COUNTDOWN_S);
+        if (ctl.trick.id) { puts("XBOX COUNTDOWN CANCELLED: a trick is running"); xbox.countdown = false; }
+        else if (linked && key_ready(s)) printf("XBOX COUNTDOWN %.1f\n", (float)BUTTON_COUNTDOWN_S);
         else xbox.countdown = false;
         break;
     case XBOX_WALK:
@@ -1061,9 +1062,18 @@ static void apply_xbox_action(xbox_action action, const ctl_sensors *s, const xb
     case XBOX_LOST:
     case XBOX_STALE:
         xbox.countdown = false;
+        if (ctl.trick.id && (action == XBOX_STAND || ctl.state == ST_STAND)) { /* B leaves the trick first, a second B leaves WALK */
+            ctl_trick_cancel(&ctl);
+            puts("XBOX TRICK CANCELLED");
+            break;
+        }
         if (ctl.state == ST_WALK) ctl_cmd_stand(&ctl, &why);
         if (action == XBOX_STALE) puts("XBOX DRIVE INPUT TIMEOUT: STAND");
         else puts(action == XBOX_LOST ? "XBOX LOST" : "XBOX STAND");
+        break;
+    case XBOX_TRICK:
+        if (linked && ctl_cmd_trick(&ctl, xbox.trick, &why)) printf("XBOX TRICK %s\n", trick_name(xbox.trick));
+        else printf("XBOX TRICK REFUSED: %s\n", linked ? why : "pad lost");
         break;
     case XBOX_NONE:
         if (!xbox_owned) break;

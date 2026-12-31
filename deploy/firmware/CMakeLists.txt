@@ -31,6 +31,7 @@ option(IMU_FIFO "Integrate every 200 Hz MPU6050 sample from its FIFO (I2C 400 kH
 set(MPU6050_CALIBRATION_HEADER "" CACHE FILEPATH "Optional MPU6050 sensor-to-body calibration header")
 set(WALK_START_MAX_DEG_S "0" CACHE STRING "WALK entry target rate limit in degrees per second (0 = disabled)")
 set(WALK_START_TICKS "25" CACHE STRING "Number of control ticks using the WALK entry limit")
+option(XBOX_TRICKS "Y, RB and the D-pad (left, right) play tricks while the robot stands (deploy/tricks/README.md)" OFF)
 set(BUTTON_WALK_VX "0" CACHE STRING "User key stand-alone WALK speed [m/s]")
 set(BUTTON_WALK_FREQ "0" CACHE STRING "User key stand-alone WALK gait frequency [Hz] (0 = keys disabled)")
 set(BUTTON_COUNTDOWN_S "3" CACHE STRING "Delay after the second user key press [s]")
@@ -42,7 +43,7 @@ set(WALK_MAX_DEG_S "0" CACHE STRING "WALK target rate limit after entry in degre
 set(FW_BUILD_ID "unknown" CACHE STRING "firmware_build folder name, shown by STATUS (build_firmware.sh)")
 
 add_executable(biped_runtime
-    src/main_rp2350.c src/policy.c src/obs.c src/attitude.c src/joints.c src/feetech.c src/controller.c)
+    src/main_rp2350.c src/policy.c src/obs.c src/attitude.c src/joints.c src/feetech.c src/controller.c src/tricks.c)
 target_include_directories(biped_runtime PRIVATE src "${EXPORT_DIR}")
 if(XBOX_BLE)
     if(NOT CMAKE_VERSION VERSION_GREATER_EQUAL 3.17)
@@ -54,6 +55,9 @@ if(XBOX_BLE)
     target_link_libraries(biped_runtime PRIVATE pico_multicore)
     target_compile_definitions(biped_runtime PRIVATE XBOX_BLE_RUNTIME=1 PICO_CORE1_STACK_SIZE=0
         XBOX_WALK_VX=${XBOX_WALK_VX} XBOX_WALK_FREQ=${XBOX_WALK_FREQ})
+    if(XBOX_TRICKS)
+        target_compile_definitions(biped_runtime PRIVATE XBOX_TRICKS=1)
+    endif()
 endif()
 if(USE_MPU6050)
     target_sources(biped_runtime PRIVATE src/mpu6050.c)

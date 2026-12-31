@@ -85,7 +85,7 @@ static void publish_report(const uint8_t *data, uint16_t length) {
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     critical_section_enter_blocking(&mailbox_lock);
     if (mailbox.connected) {
-        if (mailbox.have_report) mailbox.pressed |= input.buttons & (uint8_t)~mailbox.input.buttons;
+        if (mailbox.have_report) mailbox.pressed |= input.buttons & (uint16_t)~mailbox.input.buttons;
         mailbox.input = input;
         mailbox.report_ms = now;
         mailbox.have_report = true;
