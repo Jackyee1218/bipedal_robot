@@ -132,19 +132,30 @@ def P(**kw):
 
 
 REST = P()
-# (name, comment, [(seconds, pose), ...]); the firmware adds the move into the crouch before and the settling after a trick
+
+
+def lean(s):
+    """Lean to one side (s = 1: right); the body bobs and the tail wags on the other side as a counterweight."""
+    wag = [(0.4, P(roll=s * 11, z=160, yaw=0, tail=34)), (0.4, P(roll=s * 11, z=170, yaw=-s * 40, tail=22))]
+    return [(0.8, wag[1][1]), *4 * wag, (0.9, REST)]
+
+
+# (name, comment, [(seconds, pose), ...]); the firmware adds the move into the crouch before and the settling after a trick.
+# Amplitudes: enlarged on 2026-12-31 (user: livelier). Larger rolls were tried as well: 12 deg in the dance is broken off more often. With
+# the tail on the side of the lean (first version) the centre of mass moves up to 12 mm to that side and weak robots tip over;
+# on the other side it stays within 5 mm.
 TRICKS = [
-    ("BOW", "Y: bow", [(1.0, P(pitch=16, z=167, tail=18)), (0.7, P(pitch=16, z=167, tail=18)), (1.1, REST)]),
+    ("BOW", "Y: bow", [
+        (1.0, P(pitch=22, z=166, tail=30)), *[(0.35, P(pitch=22, z=166, yaw=s * 18, tail=30)) for s in (1, -1, 1)],
+        (0.3, P(pitch=22, z=166, tail=30)), (1.0, P(pitch=-5, z=173, tail=20)), (0.6, REST)]),
     ("DANCE", "RB: dance", [
-        *[(0.7 if k else 0.5, P(roll=s * 6, z=163, yaw=-s * 20, tail=22)) for k, s in enumerate((1, -1, 1, -1))],
-        (0.6, P(z=158, tail=8)), (0.6, P(z=171, tail=28)), (0.6, P(z=158, tail=8)), (0.6, P(z=171, tail=28)),
-        *[(0.75, P(roll=s * 6, pitch=6, z=163, yaw=-s * 20, tail=22)) for s in (-1, 1)],
-        (0.8, P(pitch=-7, z=170, tail=16)), (0.4, P(pitch=-7, z=170, tail=16)), (0.8, REST)]),
+        *[(0.58 if k else 0.5, P(roll=s * 10, z=162, yaw=-s * 26, tail=26)) for k, s in enumerate((1, -1) * 3)],  # sway
+        (0.5, P(z=156, tail=6)), *3 * [(0.42, P(z=175, tail=34)), (0.42, P(z=156, tail=6))],  # bounce
+        *[x for s in (-1, 1, -1, 1) for x in ((0.4, P(roll=s * 10, z=169, yaw=-s * 26, tail=30)), (0.35, P(z=158, tail=14)))],  # both
+        (0.8, P(pitch=-8, z=172, tail=30)), *[(0.35, P(pitch=-8, z=172, yaw=s * 18, tail=30)) for s in (1, -1)], (0.9, REST)]),
     # Heel taps (toes on the ground) were tried here on 2026-12-31: with hardware errors 10-24 % leaned too far, however low the heel.
-    *[(f"LEAN_{side.upper()}", f"D-pad {side}: lean to the {side} and wag", [
-        (0.8, P(roll=s * 8, z=164, yaw=s * 26, tail=22)),
-        *[x for _ in range(3) for x in ((0.4, P(roll=s * 8, z=164, yaw=s * 6, tail=30)), (0.4, P(roll=s * 8, z=164, yaw=s * 26, tail=22)))],
-        (0.9, REST)]) for side, s in (("left", -1), ("right", 1))],
+    ("LEAN_LEFT", "D-pad left: lean to the left and wag", lean(-1)),
+    ("LEAN_RIGHT", "D-pad right: lean to the right and wag", lean(1)),
 ]
 
 

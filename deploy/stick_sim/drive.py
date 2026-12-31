@@ -1,10 +1,10 @@
-r"""Drive the simulated robot with the Xbox pad: Isaac physics, the board's own control code (fw_shim.c), a 3D page in the browser.
+r"""Drive the simulated robot with the Xbox pad or the keyboard: Isaac physics, the board's own control code (fw_shim.c), a 3D page in the browser.
 
     set CUSTOM_BIPED_VERSION=3 & set BIPED_GAIT=g2
     tools\isaacpy.cmd deploy\stick_sim\drive.py --headless --export outputs/robot_v3/deploy/export_<...>      # http://127.0.0.1:8793
     tools\isaacpy.cmd deploy\stick_sim\drive.py --headless --export <...> --selftest                          # scripted stick, no page
 
-Needs gcc (MSYS2 UCRT64) for the control code and a pad that Windows sees as an Xbox controller (USB or Bluetooth)."""
+Needs gcc (MSYS2 UCRT64) for the control code. Pad: any that Windows sees as an Xbox controller (USB or Bluetooth). Keyboard: on the page."""
 import argparse
 import ctypes
 import json
@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT), str(ROOT / "control"), str(ROOT / "deploy" / "viewer"), str(HERE)]
 from isaaclab.app import AppLauncher  # noqa: E402
-from shim import NJ, TRICK_BUTTONS, XINPUT, ShimIn, ShimOut, build_shim  # noqa: E402
+from inputs import Inputs, Keys, Pad  # noqa: E402
+from shim import NJ, TRICK_BUTTONS, ShimIn, ShimOut, build_shim  # noqa: E402
 
 p = argparse.ArgumentParser()
 p.add_argument("--export", required=True)
@@ -34,34 +35,6 @@ AppLauncher.add_app_launcher_args(p)
 p.set_defaults(device="cpu")  # one robot: the CPU is faster than the GPU
 a = p.parse_args()
 EXPORT = (ROOT / a.export).resolve()
-
-
-class XState(ctypes.Structure):
-    _fields_ = [("packet", ctypes.c_uint32), ("buttons", ctypes.c_uint16), ("lt", ctypes.c_uint8), ("rt", ctypes.c_uint8),
-                *((n, ctypes.c_int16) for n in ("lx", "ly", "rx", "ry"))]
-
-
-class Pad:
-    """XInput: the packet number changes only when the pad reports something new, like the Bluetooth reports on the board."""
-
-    def __init__(self):
-        self.dll, self.index, self.packet, self.next_scan = ctypes.windll.xinput1_4, None, None, 0.0
-
-    def read(self):
-        st = XState()
-        if self.index is None:
-            if time.time() < self.next_scan:
-                return None
-            self.next_scan = time.time() + 1.0
-            self.index = next((i for i in range(4) if self.dll.XInputGetState(i, ctypes.byref(st)) == 0), None)
-            if self.index is None:
-                return None
-        if self.dll.XInputGetState(self.index, ctypes.byref(st)) != 0:
-            self.index = None
-            return None
-        new, self.packet = st.packet != self.packet, st.packet
-        b = sum(bit for x, bit in XINPUT.items() if st.buttons & x)
-        return (st.lx + 0.5) / 32767.5, (st.ly + 0.5) / 32767.5, b, new
 
 
 shim = build_shim(EXPORT)
@@ -253,16 +226,16 @@ if a.selftest:  # scripted stick; a "report" only when the stick or a button cha
     plan, t = [(0, 0., 0., 0), (.2, 0., 0., 1), (.3, 0., 0., 0)], 4.0
     for bit in TRICK_BUTTONS.values():
         plan += [(t, 0., 0., bit), (t + .1, 0., 0., 0)]
-        t += 11.0
+        t += 15.0
     log = run(plan, t)
     done = {r["trick"] for r in log} - {""}
     check(len(done) == len(TRICK_BUTTONS) and log[-1]["state"] == 2 and not fell(), f"tricks from STAND: {sorted(done)}, falls {fell()}")
     plan = [*start, (9, 0., 1., 0), (12, 0., 0., 0), (12.3, 0., 0., TRICK_BUTTONS["BOW"]), (12.4, 0., 0., 0), (15, 0., 0., TRICK_BUTTONS["DANCE"]),
-            (15.1, 0., 0., 0), (16, 0., 1., 0), (28, 0., 0., 0)]
-    log = run(plan, 30)
+            (15.1, 0., 0., 0), (16, 0., 1., 0), (32, 0., 0., 0)]
+    log = run(plan, 34)
     texts = [e["text"] for e in sim.events]
     danced = [r["t"] for r in log if r["trick"]]
-    walked = math.hypot(*(p_ - q_ for p_, q_ in zip(at(28)["pos"][:2], at(danced[-1] if danced else 15)["pos"][:2])))
+    walked = math.hypot(*(p_ - q_ for p_, q_ in zip(at(32)["pos"][:2], at(danced[-1] if danced else 15)["pos"][:2])))
     check(any("不做動作" in x for x in texts) and danced and min(danced) >= 15, f"refused while stepping, accepted standing still: {texts}")
     check(walked > 0.05 and not fell(), f"stick held during the dance: walks on afterwards ({walked:.2f} m), falls {fell()}")
     print("SELFTEST pad", "found" if Pad().read() else "NOT FOUND", flush=True)
@@ -311,22 +284,33 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # page closed
 
+    def do_POST(self):  # noqa: N802  /keys: a list of {"x", "y", "b"}, see inputs.Keys
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path != "/keys":
+            return self.send_error(404)
+        try:
+            keys.post(json.loads(body), time.monotonic())
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400)
+        self.head("text/plain")
 
+
+keys = Keys()
 srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
 srv.daemon_threads = True
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 print(f"[stick_sim] http://127.0.0.1:{a.port}  (Ctrl+C to stop)", flush=True)
 ctypes.windll.winmm.timeBeginPeriod(1)
-pad, n, t0, rate, mark = Pad(), 0, time.perf_counter(), 1.0, (0, time.perf_counter())
+inputs, n, t0, rate, mark = Inputs(Pad(), keys), 0, time.perf_counter(), 1.0, (0, time.perf_counter())
 try:
     while app.is_running():
-        data = sim.step(n * DT, pad.read())
+        data = sim.step(n * DT, inputs.read(time.monotonic()))
         n += 1
         if n % 50 == 0:
             now = time.perf_counter()
             rate, mark = (n - mark[0]) * DT / (now - mark[1]), (n, now)
         if n % 2 == 0:
-            data["rate"] = round(rate, 2)
+            data["rate"], data["src"] = round(rate, 2), inputs.source
             with cond:
                 latest = json.dumps(data, ensure_ascii=False).encode("utf-8")
                 cond.notify_all()

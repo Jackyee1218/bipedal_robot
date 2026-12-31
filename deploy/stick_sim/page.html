@@ -20,17 +20,28 @@ button[aria-pressed=true]{border-color:var(--robot);box-shadow:inset 0 0 0 1px v
 dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-variant-numeric:tabular-nums}dt{color:var(--dim)}dd{margin:0;text-align:right}
 ol{list-style:none;margin:0;padding:0;font-size:14px}ol li{padding:3px 0;border-top:1px solid var(--line)}ol time{color:var(--dim);margin-right:8px;font-variant-numeric:tabular-nums}
 .bad{color:var(--bad)}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-bottom:6px}th{color:var(--dim);font-weight:600;text-align:left}td,th{padding:3px 8px 3px 0;vertical-align:top}td:first-child{white-space:nowrap}
+kbd{display:inline-block;min-width:24px;padding:0 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;font:inherit;text-align:center}kbd.on{background:var(--robot);border-color:var(--robot);color:var(--panel)}
 @media (max-width:760px){body{height:auto;grid-template-columns:1fr;grid-template-rows:58vh auto}aside{border-left:0;border-top:1px solid var(--line)}}
 </style></head><body>
 <main id="view"><div id="say"><div id="state">連線中…</div><div id="why"></div></div>
 <div id="cams"><button data-cam="fixed" aria-pressed="true">固定視角</button><button data-cam="follow">跟在機器人後面</button><button data-cam="top">正上方</button><button id="reset">重來</button></div></main>
 <aside>
-<section><h2>左搖桿</h2>前推：前進，從站著起步時 1 秒內慢慢加速<br>左右推住：一直轉，放開就停<br>往後推：先轉身，再往後面走<br>放開 1 秒：擺正站好</section>
+<section><table><tr><th>鍵盤<th>手把<th>機器人
+<tr><td><kbd data-k="ArrowUp">↑</kbd><td>左搖桿前推<td>前進，1 秒內慢慢加速
+<tr><td><kbd data-k="ArrowLeft">←</kbd> <kbd data-k="ArrowRight">→</kbd><td>左右推住<td>一直轉，放開就停
+<tr><td><kbd data-k="ArrowDown">↓</kbd><td>往後推<td>先往左轉身，再往後面走；加按 → 改往右轉身
+<tr><td><kbd data-k="Shift">Shift</kbd><td>左右輕推<td>邊走邊轉時，按住會彎得比較小
+<tr><td><kbd data-k="KeyA">A</kbd><td>A<td>站起來；再按一次，倒數 3 秒開始踏步
+<tr><td><kbd data-k="KeyB">B</kbd><td>B<td>回站姿、中斷動作
+<tr><td><kbd data-k="KeyX">X</kbd><td>X<td>關扭矩（模擬中不會癱下）
+<tr><td><kbd data-k="KeyY">Y</kbd><td>Y<td>鞠躬
+<tr><td><kbd data-k="KeyR">R</kbd><td>RB<td>跳舞
+<tr><td><kbd data-k="KeyQ">Q</kbd> <kbd data-k="KeyE">E</kbd><td>十字鍵 ← →<td>往左／右側身
+</table>放開 1 秒後會擺正站好。鞠躬、跳舞、側身要站著不動時才接受，做的時候不能走。</section>
 <section><canvas id="stick" width="380" height="380" aria-label="搖桿位置、目標方向與機器人方向"></canvas>
 <div class="key"><span><i style="background:var(--target)"></i>目標方向</span><span><i style="background:var(--robot)"></i>機器人方向</span></div></section>
-<section><dl><dt>出力（最近 1 秒最高）</dt><dd id="amps">–</dd><dt>離目標還差</dt><dd id="err">–</dd><dt>前進指令</dt><dd id="cmd">–</dd><dt>模擬速度</dt><dd id="rate">–</dd><dt>手把多久沒送新訊號</dt><dd id="age">–</dd></dl></section>
-<section><h2>按鍵</h2>A 站起來，再按一次倒數 3 秒開始踏步<br>B 回站姿　X 關扭矩（模擬中不會癱下）</section>
-<section><h2>站著不動時可以做的動作</h2>Y 鞠躬　RB 跳舞<br>十字鍵　← 往左側身　→ 往右側身<br>B 中斷動作。做動作時搖桿不作用</section>
+<section><dl><dt>出力（最近 1 秒最高）</dt><dd id="amps">–</dd><dt>離目標還差</dt><dd id="err">–</dd><dt>前進指令</dt><dd id="cmd">–</dd><dt>模擬速度</dt><dd id="rate">–</dd><dt>正在使用</dt><dd id="src">–</dd><dt>多久沒有新訊號</dt><dd id="age">–</dd></dl></section>
 <section><h2>發生了什麼</h2><ol id="log"></ol></section>
 </aside>
 <!--INLINE-->
@@ -69,23 +80,39 @@ function stick(){const c=$("#stick").getContext("2d"),r=150,o=190;c.clearRect(0,
  if(S.target!==null)ray(S.target,r+22,css("--target"),10);ray(S.heading,r-10,css("--robot"),7);
  c.fillStyle=css("--ink");c.beginPath();c.arc(o+r*S.stick[0],o-r*S.stick[1],20,0,7);c.fill()}
 function text(){const s=S,t=$("#state"),w=$("#why");let a,b="";
- if(!s.pad){a="找不到手把";b="接上 USB 線或配對後會自動出現。"}
+ if(!s.pad){a="等待鍵盤或手把";b="點一下這個網頁就能用鍵盤；手把接上後會自動出現。"}
+ else if(s.src==="keys"&&!document.hasFocus()){a="鍵盤沒有作用";b="點一下這個網頁，再按鍵。"}
  else if(s.state===0){a="扭矩關閉";b=s.armed?"按 A 站起來。":"先放開搖桿和按鍵，手把才會開始作用。"}
  else if(s.state===1){a="正在站起來"}
  else if(s.state===2){a=s.count>0?`倒數 ${Math.ceil(s.count)}`:"站姿";b=s.count>0?"搖桿保持在中間。":s.armed?"按 A 倒數 3 秒後開始踏步，也可以按動作鍵。":"先放開搖桿，再按 A。"}
  else if(s.state===3){const back=s.stick[1]<-.2&&-s.stick[1]>.6*Math.abs(s.stick[0]);
   if(s.t_state<1){a="開始踏步";b="第一秒還不接受搖桿。"}
-  else if(s.turning){a=s.err>0?"原地左轉":"原地右轉";b=back?"先轉身，轉好後往後面走。放開搖桿就停止轉。":"放開搖桿就停止轉。"}
+  else if(s.turning){a=s.err>0?"原地左轉":"原地右轉";b=back?"先轉身，轉好後往後面走。放開就停止轉。":"放開就停止轉。"}
   else if(s.cmd>0){a=Math.abs(s.err)>4?"邊走邊轉":"前進"}
-  else if(s.still){a="站著不動";b="推左搖桿就會再起步。"}
+  else if(s.still){a="站著不動";b="推搖桿（方向鍵）就會再起步。"}
   else{a="原地踏步";b="1 秒內沒有新動作就會站住。"}}
  else{a="故障停機";b="按 X 清除，再按 A 站起來。"}
  if(s.trick){a="動作："+s.trick;b="按 B 中斷。"}
  t.textContent=a;t.className=s.state===4?"bad":"";w.textContent=b}
 function show(){text();stick();$("#err").textContent=S.err===null?"–":`${Math.abs(S.err).toFixed(0)}°${Math.abs(S.err)<1?"":S.err>0?"（往左）":"（往右）"}`;
- $("#amps").textContent=`${(S.amps||0).toFixed(2)} A`;$("#cmd").textContent=`${S.cmd.toFixed(2)} m/s`;$("#rate").textContent=`實際的 ${(100*(S.rate||0)).toFixed(0)}%`;$("#age").textContent=S.age>99999?"很久":`${(S.age/1000).toFixed(1)} 秒`;
+ $("#amps").textContent=`${(S.amps||0).toFixed(2)} A`;$("#cmd").textContent=`${S.cmd.toFixed(2)} m/s`;$("#rate").textContent=`實際的 ${(100*(S.rate||0)).toFixed(0)}%`;$("#src").textContent=!S.pad?"–":S.src==="keys"?"鍵盤":"手把";$("#age").textContent=S.age>99999?"很久":`${(S.age/1000).toFixed(1)} 秒`;
  if(S.eid!==lastEid){for(const e of S.events)if(e.id>lastEid&&/起點/.test(e.text)){nPts=0;tg.setDrawRange(0,0)}lastEid=S.eid;
   $("#log").replaceChildren(...S.events.slice().reverse().map(e=>{const l=document.createElement("li"),m=document.createElement("time");m.textContent=e.t.toFixed(1)+" 秒";l.append(m,e.text);if(/中斷|故障|跌倒|斷線/.test(e.text))l.className="bad";return l}))}}
+/* keyboard = pad: the page sends stick and buttons at every key change, and every 0.2 s while it has the focus */
+const held=new Set(),BTN={KeyA:"A",KeyB:"B",KeyX:"X",KeyY:"Y",KeyR:"RB",KeyQ:"LEFT",KeyE:"RIGHT"},CAPS=Object.fromEntries($$("[data-k]").map(k=>[k.dataset.k,k]));
+let queue=[],busy=false,downAt=0;
+/* the control code picks the turning side at the moment the stick is pulled back: wait 0.1 s for a left or right key */
+function pad(){const h=c=>+held.has(c),side=h("ArrowRight")-h("ArrowLeft"),fwd=h("ArrowUp")-(performance.now()-downAt>=100?h("ArrowDown"):0);
+ /* a stick moves in a circle; pulled back, a large sideways part would mean "turn" instead of "go back" */
+ return{x:side*(fwd<0?.3:h("Shift")?.5:fwd?.7:1),y:fwd<0?-.95:fwd&&side?.7:fwd,b:Object.keys(BTN).filter(c=>held.has(c)).map(c=>BTN[c])}}
+async function send(s){if(s)queue.push(s);if(busy)return;busy=true;
+ do{const q=queue;queue=[];try{await fetch("keys",{method:"POST",body:JSON.stringify(q)})}catch{}}while(queue.length);busy=false}
+function changed(){send(pad());for(const[c,k]of Object.entries(CAPS))k.classList.toggle("on",held.has(c))}
+const code=e=>e.code.startsWith("Shift")?"Shift":e.code; /* code, not key: also right with a Chinese input method */
+addEventListener("keydown",e=>{const c=code(e);if(e.ctrlKey||e.altKey||e.metaKey||!(c in CAPS))return;e.preventDefault();if(held.has(c))return;held.add(c);if(c==="ArrowDown"){downAt=performance.now();setTimeout(changed,110)}changed()});
+addEventListener("keyup",e=>{if(held.delete(code(e)))changed()});
+addEventListener("blur",()=>{if(held.size){held.clear();changed()}});
+setInterval(()=>send(document.hasFocus()?pad():null),200);
 $("#reset").onclick=()=>fetch("set?reset=1");
 $$("[data-cam]").forEach(b=>b.onclick=()=>{camMode=b.dataset.cam;$$("[data-cam]").forEach(x=>x.setAttribute("aria-pressed",x===b))});
 const es=new EventSource("live");es.onmessage=e=>{const d=JSON.parse(e.data);if("t"in d)S=d};es.onerror=()=>{$("#state").textContent="模擬沒有在執行";$("#why").textContent=""};

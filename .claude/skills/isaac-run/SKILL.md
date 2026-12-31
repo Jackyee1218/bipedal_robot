@@ -16,6 +16,8 @@ tools\isaacpy.cmd -m pytest tests\test_x.py
 
 wrapper 會呼叫 `<Isaac Lab>\isaaclab.bat -p`：依序找環境變數 `ISAACLAB_PATH`、`C:\isaaclab`（laptop）、`D:\isaaclab`（desktop）。下方範例中的 `C:\isaaclab` 在 desktop 上換成 `D:\isaaclab`。desktop 是 RTX 5060（8 GB），4096 個環境的訓練若顯示卡記憶體不足，先減少 `--num_envs` 試跑。新電腦第一次跑模擬前要先轉 USD：`tools\isaacpy.cmd simulation\robot_assets\convert_usd.py --version 2`（不進 git）。
 - `setup_conda_env.bat is missing` 的警告是無害的。
+- 終端機開著 Anaconda 的 `(base)` 或 venv 也可以直接用：`isaacpy.cmd` 會忽略它們（2026-12-31 前會出現 `KeyError: 'EXP_PATH'`，因為 `isaaclab.bat` 改用了 Anaconda 的 Python）。直接呼叫 `isaaclab.bat` 仍會遇到。
+- 啟動十幾秒就結束、log 有 `WinError 5 ... systemprofile\...\WindowsApps`：系統 PATH 裡有一個一般帳號讀不到的資料夾，偶爾會讓 Isaac Sim 載入失敗。2026-12-31 起 `isaacpy.cmd` 會略過它。**這種失敗的結束碼仍是 0**，判斷成功要看 log 裡的結果（例如 `ALL PASSED`），不要只看結束碼。
 - 腳本失敗時，最後會多印出 `[ERROR] Command failed ...`；真正的錯誤訊息在這行之前。
 
 ## 模擬器旗標（Isaac Lab 3.0 AppLauncher）

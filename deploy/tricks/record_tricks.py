@@ -41,7 +41,7 @@ if a.part == "all":
     queue, plan, moves = [Y, LEFT, RIGHT, RB], [], []  # the next one once the robot stands calmly again
     expected = {"BOW", "LEAN_LEFT", "LEAN_RIGHT", "DANCE"}
 else:  # times count from the moment the robot has stood for 0.6 s
-    queue, plan, moves = [], [(0.0, A), (8.0, RB), (10.6, RB)], [(4.0, 7.6), (20.0, 24.0)]
+    queue, plan, moves = [], [(0.0, A), (8.0, RB), (10.6, RB)], [(4.0, 7.6), (23.5, 27.5)]
     expected = {"DANCE"}
 presses, stick, LIMIT = [(0.2, A)], [], 60.0
 
@@ -68,7 +68,7 @@ while k * dt < LIMIT:
         stood = t
         presses += [(t + s, x) for s, x in plan]
         stick = [(t + x, t + y) for x, y in moves]
-        LIMIT = t + 25.0 if plan else LIMIT
+        LIMIT = t + 28.5 if plan else LIMIT
         b = next((x for t_, x in presses if t_ <= t < t_ + 0.1), 0)
     if queue and o.calm and not o.trick and idle > 0.6:
         presses.append((t, queue.pop(0)))

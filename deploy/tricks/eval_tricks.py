@@ -8,10 +8,10 @@ The group NONE is the comparison: it waits until a trick would be accepted, then
 ``--cancel`` presses B in the middle, ``--push`` [m/s] kicks the robot during the trick. The control code gets the sensor values with the
 errors of the scenario. Prints one line per trick and start; ``--out`` saves the numbers as JSON."""
 import argparse
-import ctypes
 import json
 import math
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -35,15 +35,15 @@ app = AppLauncher(a).app
 
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
-from shim import A, B, TRICK_BUTTONS, ShimIn, ShimOut, build_shim  # noqa: E402
+from shim import A, B, TRICK_BUTTONS, ShimIn, ShimOut, ShimPool  # noqa: E402
 
 from flat_pipeline.config import PipelineCfg  # noqa: E402
 from sim2real.common import make_env  # noqa: E402
 from simulation.env.scenarios import SCENARIOS  # noqa: E402
 
-shim = build_shim((ROOT / a.export).resolve())
 names = [n for n in TRICK_BUTTONS if not a.only or n in a.only.split(",")] + ["NONE"]
 N = 2 * len(names) * a.per
+shim = ShimPool((ROOT / a.export).resolve(), N)
 if a.stress:
     dr = SCENARIOS[a.scenario]["dr"]
     dr = {**dr, "joint_offset": (0.0, 0.045), "kp_scale": (0.5, 1.0), "rough_terrain": {**dr["rough_terrain"], "amplitude": 0.006}}
@@ -56,12 +56,12 @@ which, walked = np.arange(N) // (2 * a.per), (np.arange(N) // a.per) % 2 == 1
 bits = np.array([TRICK_BUTTONS.get(n, 0) for n in names], dtype=np.uint32)[which]
 none = (which == len(names) - 1) | a.dry
 bits[none] = 0
-NONE_S = 9.1  # the dance after walking
+NONE_S = 12.0  # as long as the dance
 jitter = 0.6 * np.random.default_rng(a.seed).random(N)  # not every robot at the same gait phase
 
 env.reset()
 for i in range(N):
-    shim.shim_reset_one(i)
+    shim.reset_one(i)
 env._compute_state()
 cin, cout = (ShimIn * N)(), (ShimOut * N)()
 In, Out = np.ctypeslib.as_array(cin), np.ctypeslib.as_array(cout)  # structured views of the same memory
@@ -88,9 +88,10 @@ def posture(i):
 
 head0, head1, went = (torch.zeros(N, device=dev) for _ in range(3))
 xy0, xy1 = (torch.zeros(N, 2, device=dev) for _ in range(2))
+clock = [time.perf_counter(), 0.0, 0.0]  # start, physics, control code [s]
 T_ASK, WALK_ON = 9.8, 2.5  # the walkers stop pushing at 7.0-7.6 s and stand still a good second later
 k = 0
-while k * dt < 26.0 and (k * dt < T_ASK + 1 or np.any(k * dt < ended + WALK_ON + 0.6)):
+while k * dt < 30.0 and (k * dt < T_ASK + 1 or np.any(k * dt < ended + WALK_ON + 0.6)):
     t = k * dt
     f = frame.cpu().numpy()
     b = np.zeros(N, np.uint32)
@@ -105,11 +106,13 @@ while k * dt < 26.0 and (k * dt < T_ASK + 1 or np.any(k * dt < ended + WALK_ON +
     In["heading"], In["now_ms"] = env.heading.cpu().numpy(), int(1000 * t) + 1000
     In["new_report"], In["buttons"], In["forward"] = (b != buttons) | (fwd != stick) | (k == 0), b, fwd
     buttons, stick = b.astype(np.uint32), fwd
-    shim.shim_step_many(ctypes.byref(cin), ctypes.byref(cout), N)
+    t0 = time.perf_counter()
+    shim.step(cin, cout)
+    clock[2] += time.perf_counter() - t0
     playing = (Out["trick"] != 0) | none & (np.isfinite(began) & (t < began + NONE_S) | ask & (Out["calm"] != 0))
     refusals += Out["refused"]
     for i in np.flatnonzero(Out["refused"]):
-        why = shim.shim_refusal(int(i)).decode()
+        why = shim.refusal(int(i)).decode()
         reasons[why] = reasons.get(why, 0) + 1
     faults = np.where(faults == 0, Out["fault"], faults)
     new = (Out["trick"] != 0) & (Out["trick_cancelled"] != 0) & ~cancelled
@@ -134,7 +137,9 @@ while k * dt < 26.0 and (k * dt < T_ASK + 1 or np.any(k * dt < ended + WALK_ON +
             v[:, 0] += a.push * torch.cos(ang)
             v[:, 1] += a.push * torch.sin(ang)
             env.robot.write_root_velocity_to_sim_index(root_velocity=v, env_ids=ids)
+    t0 = time.perf_counter()
     _, _, te, tr, _ = env.step((target - default) / 0.25)
+    clock[1] += time.perf_counter() - t0
     frame = env._hist[:, 0].clone()
     for i in (te & ~fell).nonzero().flatten().tolist():
         events.append({"fell": names[which[i]], "t": round(t, 2), "since_end_s": round(t - ended[i], 2) if np.isfinite(ended[i]) else None, "robot": i, "state": int(Out["state"][i]), "at_start": at_start.get(i),
@@ -157,6 +162,7 @@ while k * dt < 26.0 and (k * dt < T_ASK + 1 or np.any(k * dt < ended + WALK_ON +
     going = torch.from_numpy(walked & np.isfinite(ended) & (t < ended + 0.5 + WALK_ON)).to(dev)
     went = torch.where(going & ok, (env.com_pos[:, :2] - xy1).norm(dim=1), went)
     k += 1
+print(f"TIME loop {time.perf_counter() - clock[0]:.0f} s for {k} steps: physics {clock[1]:.0f} s, control code {clock[2]:.0f} s", flush=True)
 amps_log, playing_log = torch.stack(amps_log), torch.stack(playing_log)
 rows = []
 for n, name in enumerate(names):

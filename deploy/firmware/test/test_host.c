@@ -749,6 +749,7 @@ static void test_tricks(void) {
     xbox_control remote = {0};
     ctl_init(&ctl);
     ctl.p.heading_clip = 0.5f;
+    ctl.p.trick_lean_deg = 90.0f; /* the test robot does not lean with the trick */
     sensors_at(&s, DEFAULT_POS);
     ctl.state = ST_STAND;
     CHECK(ctl_cmd_walk(&ctl, 0.0f, GAIT_FREQ_MIN, 0.0f, false, &why), "walk");

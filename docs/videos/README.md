@@ -90,3 +90,6 @@
 | [`control/steer-v2_square_20261230.mp4`](robot_v3/control/steer-v2_square_20261230.mp4) | `steer-v2` 走方形（平地、沒有硬體誤差） |
 | [`deploy/steer-v2_tricks_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_20261231.mp4) | 手把動作鍵（模擬，`steer-v2`）：Y 鞠躬、十字鍵左右側身、RB 跳舞 |
 | [`deploy/steer-v2_tricks_while_walking_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_while_walking_20261231.mp4) | 手把動作鍵（模擬）：還在踏步時按 RB 被拒絕，站定後跳舞，跳完繼續走 |
+| [`deploy/steer-v2_tricks_lively_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_lively_20261231.mp4) | 手把動作鍵**定案版**（動作放大後）：Y 鞠躬、十字鍵左右側身、RB 跳舞 |
+| [`deploy/steer-v2_tricks_lively_while_walking_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_lively_while_walking_20261231.mp4) | 同上：還在踏步時按 RB 被拒絕，站定後跳舞，跳完繼續走 |
+| [`deploy/steer-v2_tricks_before_after_20261231.mp4`](robot_v3/deploy/steer-v2_tricks_before_after_20261231.mp4) | 同上：放大前後並排比較 |

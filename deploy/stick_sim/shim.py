@@ -2,8 +2,10 @@
 Needs gcc (MSYS2 UCRT64)."""
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +48,37 @@ def build_shim(export: Path):
            "-DWALK_START_TICKS=25", "-DWALK_RATE_RAMP_TICKS=15", "-DWALK_MAX_DEG_S=300", f"-I{src}", f"-I{export}", str(HERE / "fw_shim.c"),
            *(str(src / f) for f in ("controller.c", "xbox_control.c", "tricks.c", "policy.c", "obs.c", "attitude.c", "joints.c")), "-lm", "-o", str(dll)]
     subprocess.run(cmd, check=True, env={**os.environ, "PATH": f"{gcc.parent};{os.environ['PATH']}"})
+    return _load(dll)
+
+
+def _load(dll):
     lib = ctypes.CDLL(str(dll))
     lib.shim_refusal.restype = lib.shim_trick_name.restype = ctypes.c_char_p
     return lib
+
+
+class ShimPool:
+    """Many robots on several threads. policy.c works in static buffers, so every thread gets its own copy of the DLL and a fixed
+    block of robots; the results are the same as with one thread."""
+
+    def __init__(self, export: Path, n: int, threads: int = 6):
+        first = build_shim(export)
+        path = Path(first._name)
+        copies = [path.with_name(f"{path.stem}_{k}.dll") for k in range(1, threads)]
+        for c in copies:
+            shutil.copyfile(path, c)
+        self.libs, self.n, self.block = [first, *map(_load, copies)], n, -(-n // threads)
+        self.pool = ThreadPoolExecutor(threads)
+
+    def reset_one(self, i):
+        self.libs[i // self.block].shim_reset_one(i % self.block)
+
+    def refusal(self, i):
+        return self.libs[i // self.block].shim_refusal(i % self.block)
+
+    def step(self, cin, cout):
+        def part(k):
+            a, b = k * self.block, min((k + 1) * self.block, self.n)
+            if a < b:  # ctypes releases the interpreter lock during the call
+                self.libs[k].shim_step_many(ctypes.byref(cin[a]), ctypes.byref(cout[a]), b - a)
+        list(self.pool.map(part, range(len(self.libs))))

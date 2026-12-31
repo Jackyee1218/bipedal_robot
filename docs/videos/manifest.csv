@@ -61,3 +61,6 @@ robot_v3/control/issue_g2u18_slow_vs_steer-v2_20261230.mp4,outputs/robot_v3/cont
 robot_v3/control/steer-v2_square_20261230.mp4,outputs/robot_v3/control/sim2real/g2/steer_v2_videos_20261230/flat/square_steer-v2.mp4,steer-v2 走方形（平地、沒有硬體誤差）
 robot_v3/deploy/steer-v2_tricks_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_final.mp4,手把動作鍵（模擬）：鞠躬、左右側身、跳舞
 robot_v3/deploy/steer-v2_tricks_while_walking_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_while_walking.mp4,手把動作鍵（模擬）：還在踏步時按會被拒絕；站定後跳舞再繼續走
+robot_v3/deploy/steer-v2_tricks_lively_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_lively.mp4,手把動作鍵（模擬）：放大後的定案版；鞠躬、左右側身、跳舞
+robot_v3/deploy/steer-v2_tricks_lively_while_walking_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_lively_while_walking.mp4,手把動作鍵（模擬）：放大後；還在踏步時按會被拒絕，站定後跳舞再繼續走
+robot_v3/deploy/steer-v2_tricks_before_after_20261231.mp4,outputs/robot_v3/deploy/tricks_20261231/videos/tricks_before_after.mp4,手把動作鍵（模擬）：放大前後並排比較
